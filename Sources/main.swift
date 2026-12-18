@@ -28,6 +28,33 @@ func lidIsClosed() -> Bool {
     return (prop?.takeRetainedValue() as? Bool) ?? false
 }
 
+/// Built-in display brightness via the DisplayServices framework (private, but what
+/// brightness keys and many utilities use). Dimming keeps the session unlocked and
+/// screen capture working, unlike display sleep.
+enum Brightness {
+    typealias Getter = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
+    typealias Setter = @convention(c) (CGDirectDisplayID, Float) -> Int32
+    static let handle = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY)
+    static let getter = handle.flatMap { dlsym($0, "DisplayServicesGetBrightness") }.map { unsafeBitCast($0, to: Getter.self) }
+    static let setter = handle.flatMap { dlsym($0, "DisplayServicesSetBrightness") }.map { unsafeBitCast($0, to: Setter.self) }
+
+    static var builtIn: CGDirectDisplayID? {
+        var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+        var count: UInt32 = 0
+        guard CGGetOnlineDisplayList(16, &ids, &count) == .success else { return nil }
+        return ids.prefix(Int(count)).first { CGDisplayIsBuiltin($0) != 0 }
+    }
+    static func get() -> Float? {
+        guard let id = builtIn, let g = getter else { return nil }
+        var v: Float = 0
+        return g(id, &v) == 0 ? v : nil
+    }
+    static func set(_ v: Float) {
+        guard let id = builtIn, let s = setter else { return }
+        _ = s(id, v)
+    }
+}
+
 func appleScriptString(_ s: String) -> String {
     "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
 }
@@ -51,9 +78,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         set { defaults.set(newValue, forKey: "neverSleep") }
     }
 
-    var screenOffWhenClosed: Bool {
-        get { defaults.object(forKey: "screenOffWhenClosed") as? Bool ?? true }
-        set { defaults.set(newValue, forKey: "screenOffWhenClosed") }
+    var dimWhenClosed: Bool {
+        get { defaults.object(forKey: "dimWhenClosed") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "dimWhenClosed") }
+    }
+    /// Brightness to restore on lid open; persisted so a crash while closed can recover.
+    var savedBrightness: Float? {
+        get { defaults.object(forKey: "savedBrightness") as? Float }
+        set { defaults.set(newValue, forKey: "savedBrightness") }
     }
     var lidWasClosed = lidIsClosed()
 
@@ -144,12 +176,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func checkLid() {
         let closed = lidIsClosed()
         defer { lidWasClosed = closed }
-        if closed && !lidWasClosed && screenOffWhenClosed {
-            run("/usr/bin/pmset", ["displaysleepnow"])
+        if closed && !lidWasClosed && dimWhenClosed, let current = Brightness.get(), current > 0 {
+            savedBrightness = current
+            Brightness.set(0)
+        } else if !closed, let saved = savedBrightness {
+            Brightness.set(saved)
+            savedBrightness = nil
         }
     }
 
-    @objc func toggleScreenOff() { screenOffWhenClosed.toggle() }
+    @objc func toggleDim() { dimWhenClosed.toggle() }
 
     @objc func toggleNeverSleep() {
         neverSleep.toggle()
@@ -196,8 +232,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if helperInstalled {
             let never = menu.addItem(withTitle: "Never Sleep", action: #selector(toggleNeverSleep), keyEquivalent: "")
             never.state = neverSleep ? .on : .off
-            let screen = menu.addItem(withTitle: "Turn Off Screen When Lid Closes", action: #selector(toggleScreenOff), keyEquivalent: "")
-            screen.state = screenOffWhenClosed ? .on : .off
+            let dim = menu.addItem(withTitle: "Dim Screen When Lid Closes", action: #selector(toggleDim), keyEquivalent: "")
+            dim.state = dimWhenClosed ? .on : .off
         } else {
             menu.addItem(withTitle: "Set Up…", action: #selector(setUp), keyEquivalent: "")
         }
