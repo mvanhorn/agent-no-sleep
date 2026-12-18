@@ -1,0 +1,9 @@
+#!/bin/bash
+# Installed root-owned at /Library/PrivilegedHelperTools/sleepbar-ctl.
+# The only privileged actions Sleep Bar can take: turn "never sleep" on or off.
+set -euo pipefail
+case "${1:-}" in
+  on)  exec /usr/bin/pmset -a disablesleep 1 ;;
+  off) exec /usr/bin/pmset -a disablesleep 0 ;;
+  *)   echo "usage: sleepbar-ctl on|off" >&2; exit 64 ;;
+esac
