@@ -40,10 +40,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         get { defaults.object(forKey: "neverSleep") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "neverSleep") }
     }
-    var sleepIfHot: Bool {
-        get { defaults.object(forKey: "sleepIfHot") as? Bool ?? true }
-        set { defaults.set(newValue, forKey: "sleepIfHot") }
-    }
 
     var helperInstalled: Bool {
         FileManager.default.fileExists(atPath: ctlPath) && FileManager.default.fileExists(atPath: rulePath)
@@ -62,8 +58,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let ws = NSWorkspace.shared.notificationCenter
         ws.addObserver(self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(thermalChanged),
-                                               name: ProcessInfo.thermalStateDidChangeNotification, object: nil)
 
         if helperInstalled {
             applyMode()
@@ -129,18 +123,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc func thermalChanged() {
-        guard sleepIfHot, neverSleep, ProcessInfo.processInfo.thermalState == .critical else { return }
-        DispatchQueue.main.async { self.sleepNow() }
-    }
-
     @objc func toggleNeverSleep() {
         neverSleep.toggle()
         applyMode()
         refreshIcon()
     }
-
-    @objc func toggleSleepIfHot() { sleepIfHot.toggle() }
 
     @objc func toggleLogin() {
         let svc = SMAppService.mainApp
@@ -181,8 +168,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if helperInstalled {
             let never = menu.addItem(withTitle: "Never Sleep", action: #selector(toggleNeverSleep), keyEquivalent: "")
             never.state = neverSleep ? .on : .off
-            let hot = menu.addItem(withTitle: "Sleep If Overheating", action: #selector(toggleSleepIfHot), keyEquivalent: "")
-            hot.state = sleepIfHot ? .on : .off
         } else {
             menu.addItem(withTitle: "Set Up…", action: #selector(setUp), keyEquivalent: "")
         }
