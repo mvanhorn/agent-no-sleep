@@ -1,5 +1,6 @@
 import AppKit
 import ServiceManagement
+import IOKit
 
 let ctlPath = "/Library/PrivilegedHelperTools/sleepbar-ctl"
 let rulePath = "/etc/sudoers.d/sleepbar"
@@ -16,6 +17,15 @@ func run(_ path: String, _ args: [String]) -> (status: Int32, output: String) {
     let data = pipe.fileHandleForReading.readDataToEndOfFile()
     p.waitUntilExit()
     return (p.terminationStatus, String(decoding: data, as: UTF8.self))
+}
+
+/// Reads the lid (clamshell) state from IOPMrootDomain. No special permissions needed.
+func lidIsClosed() -> Bool {
+    let root = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
+    guard root != 0 else { return false }
+    defer { IOObjectRelease(root) }
+    let prop = IORegistryEntryCreateCFProperty(root, "AppleClamshellState" as CFString, kCFAllocatorDefault, 0)
+    return (prop?.takeRetainedValue() as? Bool) ?? false
 }
 
 func appleScriptString(_ s: String) -> String {
@@ -41,6 +51,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         set { defaults.set(newValue, forKey: "neverSleep") }
     }
 
+    var screenOffWhenClosed: Bool {
+        get { defaults.object(forKey: "screenOffWhenClosed") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "screenOffWhenClosed") }
+    }
+    var lidWasClosed = lidIsClosed()
+
     var helperInstalled: Bool {
         FileManager.default.fileExists(atPath: ctlPath) && FileManager.default.fileExists(atPath: rulePath)
     }
@@ -58,6 +74,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let ws = NSWorkspace.shared.notificationCenter
         ws.addObserver(self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
+
+        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.checkLid() }
 
         if helperInstalled {
             applyMode()
@@ -123,6 +141,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    func checkLid() {
+        let closed = lidIsClosed()
+        defer { lidWasClosed = closed }
+        if closed && !lidWasClosed && screenOffWhenClosed {
+            run("/usr/bin/pmset", ["displaysleepnow"])
+        }
+    }
+
+    @objc func toggleScreenOff() { screenOffWhenClosed.toggle() }
+
     @objc func toggleNeverSleep() {
         neverSleep.toggle()
         applyMode()
@@ -168,6 +196,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if helperInstalled {
             let never = menu.addItem(withTitle: "Never Sleep", action: #selector(toggleNeverSleep), keyEquivalent: "")
             never.state = neverSleep ? .on : .off
+            let screen = menu.addItem(withTitle: "Turn Off Screen When Lid Closes", action: #selector(toggleScreenOff), keyEquivalent: "")
+            screen.state = screenOffWhenClosed ? .on : .off
         } else {
             menu.addItem(withTitle: "Set Up…", action: #selector(setUp), keyEquivalent: "")
         }
