@@ -1,13 +1,13 @@
 #!/bin/bash
-# Builds "build/Sleep Bar.app" (ad-hoc signed).
+# Builds "build/Agent No Sleep.app" (ad-hoc signed).
 set -euo pipefail
 cd "$(dirname "$0")"
 
-APP="build/Sleep Bar.app"
+APP="build/Agent No Sleep.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-swiftc -O -target arm64-apple-macos13.0 Sources/main.swift -o "$APP/Contents/MacOS/SleepBar"
+swiftc -O -target arm64-apple-macos13.0 Sources/main.swift -o "$APP/Contents/MacOS/AgentNoSleep"
 cp Resources/sleepbar-ctl Resources/install.sh Resources/uninstall.sh "$APP/Contents/Resources/"
 chmod 755 "$APP/Contents/Resources/"*
 
@@ -17,9 +17,9 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <plist version="1.0">
 <dict>
   <key>CFBundleIdentifier</key><string>dev.sleepbar.app</string>
-  <key>CFBundleName</key><string>Sleep Bar</string>
-  <key>CFBundleDisplayName</key><string>Sleep Bar</string>
-  <key>CFBundleExecutable</key><string>SleepBar</string>
+  <key>CFBundleName</key><string>Agent No Sleep</string>
+  <key>CFBundleDisplayName</key><string>Agent No Sleep</string>
+  <key>CFBundleExecutable</key><string>AgentNoSleep</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>2.0</string>
   <key>CFBundleVersion</key><string>2</string>

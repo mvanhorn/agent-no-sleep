@@ -124,7 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let alert = NSAlert()
         alert.messageText = "Keep your Mac awake, even with the lid closed"
         alert.informativeText = """
-        Sleep Bar stops your Mac from sleeping, including when you close the lid. \
+        Agent No Sleep stops your Mac from sleeping, including when you close the lid. \
         It only sleeps when you choose Sleep Now from the menu bar.
 
         macOS needs your password once to allow this. You can undo it any time with Uninstall in the menu.
@@ -136,7 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let res = Bundle.main.resourcePath else { return }
         let ok = runAsAdmin(script: res + "/install.sh",
                             args: [res + "/sleepbar-ctl", NSUserName()],
-                            prompt: "Sleep Bar needs your password once to keep your Mac awake with the lid closed.")
+                            prompt: "Agent No Sleep needs your password once to keep your Mac awake with the lid closed.")
         if ok {
             neverSleep = true
             try? SMAppService.mainApp.register()
@@ -203,7 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func uninstall() {
         guard let res = Bundle.main.resourcePath else { return }
         if runAsAdmin(script: res + "/uninstall.sh", args: [],
-                      prompt: "Sleep Bar needs your password to restore normal sleep.") {
+                      prompt: "Agent No Sleep needs your password to restore normal sleep.") {
             try? SMAppService.mainApp.unregister()
             NSApp.terminate(nil)
         }
@@ -214,7 +214,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func refreshIcon() {
         let awake = helperInstalled && sleepDisabled
         let symbol = awake ? "sun.max.fill" : "moon.zzz"
-        item.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Sleep Bar")
+        item.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Agent No Sleep")
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -245,7 +245,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if helperInstalled {
             menu.addItem(withTitle: "Uninstall…", action: #selector(uninstall), keyEquivalent: "")
         }
-        menu.addItem(withTitle: "Quit Sleep Bar", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(withTitle: "Quit Agent No Sleep", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         for i in menu.items where i.action != nil && i.action != #selector(NSApplication.terminate(_:)) { i.target = self }
         refreshIcon()
     }
@@ -253,7 +253,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func showError(_ text: String) {
         NSApp.activate(ignoringOtherApps: true)
         let a = NSAlert()
-        a.messageText = "Sleep Bar"
+        a.messageText = "Agent No Sleep"
         a.informativeText = text
         a.runModal()
     }
