@@ -10,6 +10,14 @@ I wanted a menu bar app that was a hard "never allow my laptop to sleep" switch 
 
 Existing tools (Amphetamine, Caffeine, `caffeinate`) stop *idle* sleep, but closing the lid still sleeps the Mac unless you plug in an external display. That kills anything running on it: agents, long builds, remote sessions.
 
+macOS does have a real "never sleep" switch, `sudo pmset disablesleep 1`, and it does survive a closed lid. But it's all or nothing:
+
+- **It breaks sleeping on purpose.** Apple menu > Sleep stops working. There's no way to say "never sleep, except when I tell you to" without going back to the terminal and running `sudo pmset disablesleep 0`.
+- **It doesn't handle the screen.** Close the lid and the display stays lit under it, burning battery and heat, because nothing dims or turns it off.
+- **It's a hidden terminal command.** Most people who'd want this don't know it exists.
+
+Agent No Sleep wraps that switch in a menu bar app: never sleep is the default, **Sleep Now** actually sleeps the Mac and turns never-sleep back on when it wakes, and the screen dims when the lid closes.
+
 Then the second half of the problem showed up:
 
 > I don't want to lock the Mac. What if I want an agent to control it behind the scenes?
