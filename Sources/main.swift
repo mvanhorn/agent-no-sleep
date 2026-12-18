@@ -227,7 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(status)
         menu.addItem(.separator())
 
-        menu.addItem(withTitle: "Sleep Now", action: #selector(sleepNow), keyEquivalent: "s")
+        menu.addItem(withTitle: "Sleep Now", action: #selector(sleepNow), keyEquivalent: "")
 
         if helperInstalled {
             let never = menu.addItem(withTitle: "Never Sleep", action: #selector(toggleNeverSleep), keyEquivalent: "")
@@ -245,7 +245,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if helperInstalled {
             menu.addItem(withTitle: "Uninstall…", action: #selector(uninstall), keyEquivalent: "")
         }
-        menu.addItem(withTitle: "Quit Agent No Sleep", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(withTitle: "Quit Agent No Sleep", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         for i in menu.items where i.action != nil && i.action != #selector(NSApplication.terminate(_:)) { i.target = self }
         refreshIcon()
     }
