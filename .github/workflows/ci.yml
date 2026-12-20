@@ -13,7 +13,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: ./build.sh
+      - run: Tests/test.sh
+      - name: Verify install, sleep switch and uninstall on the disposable Mac
+        run: Tests/runner.sh
       - name: Capture menu on the isolated runner
         run: |
           swiftc -D MENU_CAPTURE Sources/*.swift Tests/Capture.swift -o build/capture

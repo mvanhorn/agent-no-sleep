@@ -9,8 +9,6 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 swiftc -O -target arm64-apple-macos13.0 Sources/*.swift -o "$APP/Contents/MacOS/AgentNoSleep"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
-cp Resources/sleepbar-ctl Resources/install.sh Resources/uninstall.sh "$APP/Contents/Resources/"
-chmod 755 "$APP/Contents/Resources/"*
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
