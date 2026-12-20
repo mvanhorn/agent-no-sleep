@@ -87,37 +87,52 @@ func authorize(_ script: String) {
     }
 }
 
+func withSettingsLock(_ action: () -> Void) {
+    do { try Power.withSettingsLock(action) }
+    catch { fail("Could not lock Agent No Sleep settings. \(error.localizedDescription)") }
+}
+
 switch args {
 case [], ["status"]:
     status()
 case ["on"], ["off"]:
-    requireSetup()
-    let on = args[0] == "on"
-    changeSleep(on)
-    save("neverSleep", on)
-    status()
+    withSettingsLock {
+        requireSetup()
+        let on = args[0] == "on"
+        changeSleep(on)
+        save("neverSleep", on)
+        status()
+    }
 case ["dim", "on"], ["dim", "off"]:
-    save("dimWhenClosed", args[1] == "on")
-    status()
+    withSettingsLock {
+        save("dimWhenClosed", args[1] == "on")
+        status()
+    }
 case ["sleep"]:
-    guard let awake = Power.sleepDisabled else { fail("Cannot read the sleep setting from pmset.") }
-    if awake { requireSetup() }
-    switch Power.requestSleep(wasDisabled: awake, notify: notifyApp) {
-    case .requested: print(json ? output(["sleepRequested": true]) : "Sleep requested.")
-    case .denied: fail("Could not allow sleep. Check agent-no-sleep setup.", code: 77)
-    case .rejected: fail("Could not put the Mac to sleep.")
-    case .restoreFailed: fail("Sleep failed and Never Sleep could not be restored.")
+    withSettingsLock {
+        guard let awake = Power.sleepDisabled else { fail("Cannot read the sleep setting from pmset.") }
+        if awake { requireSetup() }
+        switch Power.requestSleep(wasDisabled: awake, notify: notifyApp) {
+        case .requested: print(json ? output(["sleepRequested": true]) : "Sleep requested.")
+        case .denied: fail("Could not allow sleep. Check agent-no-sleep setup.", code: 77)
+        case .rejected: fail("Could not put the Mac to sleep.")
+        case .restoreFailed: fail("Sleep failed and Never Sleep could not be restored.")
+        }
     }
 case ["setup"]:
-    authorize(Power.install + (Power.legacyInstalled() ? "\n" + Power.removeLegacy : ""))
-    requireSetup()
-    notifyApp()
-    status()
+    withSettingsLock {
+        authorize(Power.install + (Power.legacyInstalled() ? "\n" + Power.removeLegacy : ""))
+        requireSetup()
+        notifyApp()
+        status()
+    }
 case ["remove-permission"]:
-    requireSetup()
-    authorize(Power.uninstall)
-    notifyApp()
-    status()
+    withSettingsLock {
+        requireSetup()
+        authorize(Power.uninstall)
+        notifyApp()
+        status()
+    }
 case ["--version"], ["version"]:
     print(json ? output(["version": "2.2"]) : "agent-no-sleep 2.2")
 case ["help"], ["-h"], ["--help"]:

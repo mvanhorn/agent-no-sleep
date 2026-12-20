@@ -114,8 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             showError("Setup did not finish. Choose Set Up to try again.")
             return
         }
-        guard setSleepDisabled(true) else { return }
-        neverSleep = true
+        guard updateSleep(.enable) else { return }
         if SMAppService.mainApp.status == .notRegistered { toggleLogin() }
         refreshIcon()
     }
@@ -132,11 +131,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         checkLid()
     }
 
+    enum SleepAction { case enable, toggle, applyPreference, allowSleep }
+
     @discardableResult
-    func setSleepDisabled(_ on: Bool) -> Bool {
-        let result = Power.setSleepDisabled(on)
-        needsRepair = result != .verified
-        if result != .failed { managingSleep = on }
+    func updateSleep(_ action: SleepAction) -> Bool {
+        do {
+            try Power.withSettingsLock {
+                defaults.synchronize()
+                let on: Bool
+                switch action {
+                case .enable: on = true
+                case .toggle: on = !(sleepDisabled ?? neverSleep)
+                case .allowSleep: on = false
+                case .applyPreference:
+                    guard Power.installed(), !needsRepair else { return }
+                    on = neverSleep
+                    if sleepDisabled == on {
+                        managingSleep = on
+                        return
+                    }
+                }
+                let result = Power.setSleepDisabled(on)
+                needsRepair = result != .verified
+                if result != .failed { managingSleep = on }
+                if result == .verified && (action == .enable || action == .toggle) {
+                    neverSleep = on
+                    needsRepair = !defaults.synchronize()
+                }
+            }
+        } catch {
+            showError("Could not lock Agent No Sleep settings. Try again in a moment.")
+            return false
+        }
         refreshIcon()
         if needsRepair {
             showError("Could not confirm the sleep change. Choose Set Up to repair access, or Uninstall to restore normal sleep.")
@@ -145,16 +171,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applyMode() {
-        guard Power.installed(), !needsRepair else { return }
-        if sleepDisabled != neverSleep {
-            setSleepDisabled(neverSleep)
-        } else {
-            managingSleep = neverSleep
-        }
+        guard !needsRepair else { return }
+        updateSleep(.applyPreference)
     }
 
     @objc func sleepNow() {
-        if (Power.installed() || Power.legacyInstalled()) && !setSleepDisabled(false) { return }
+        if (Power.installed() || Power.legacyInstalled()) && !updateSleep(.allowSleep) { return }
         restoreBrightness()
         if run("/usr/bin/pmset", ["sleepnow"]).status != 0 {
             applyMode()
@@ -190,8 +212,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func toggleNeverSleep() {
-        let desired = !(sleepDisabled ?? neverSleep)
-        if setSleepDisabled(desired) { neverSleep = desired }
+        updateSleep(.toggle)
         checkLid()
     }
 
@@ -224,7 +245,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         restoreBrightness()
-        if managingSleep && !setSleepDisabled(false) { return .terminateCancel }
+        if managingSleep && !updateSleep(.allowSleep) { return .terminateCancel }
         return .terminateNow
     }
 

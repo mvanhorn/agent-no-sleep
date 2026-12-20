@@ -58,6 +58,23 @@ for mode in on off; do
     cli dim "$mode" --json | jq -e --arg mode "$mode" '.dimWhenClosed == ($mode == "on")'
     cli status --json | jq -e --arg mode "$mode" '.dimWhenClosed == ($mode == "on")'
 done
+# A command that cannot acquire the lock must leave the Mac and preference off.
+sudo -n -H -u "$account" ./generate contend
+cli status --json | jq -e '.sleepDisabled == false'
+test "$(sudo -n -H -u "$account" /usr/bin/defaults read dev.sleepbar.app neverSleep)" = 0
+# Both writers must report their own verified result. Whichever finishes last
+# must leave the stored preference consistent with the Mac's actual setting.
+cli on --json > on.json &
+on_pid=$!
+cli off --json > off.json &
+off_pid=$!
+wait "$on_pid"
+wait "$off_pid"
+jq -e '.sleepDisabled == true' on.json
+jq -e '.sleepDisabled == false' off.json
+saved=$(sudo -n -H -u "$account" /usr/bin/defaults read dev.sleepbar.app neverSleep)
+[[ "$saved" == 0 || "$saved" == 1 ]]
+/usr/bin/pmset -g | grep -E "SleepDisabled[[:space:]]+$saved$"
 sudo -n /bin/sh ./uninstall.sh
 test ! -e "$rule"
 expect_no_setup

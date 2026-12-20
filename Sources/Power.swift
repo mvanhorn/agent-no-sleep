@@ -18,6 +18,27 @@ enum Power {
     static let domain = "dev.sleepbar.app"
     static let settingsChanged = Notification.Name("\(domain).settingsChanged.\(getuid())")
 
+    // The CLI and menu app share one preference domain per account. Keep the
+    // lock file in place so every invocation locks the same inode, even over SSH.
+    static func withSettingsLock<T>(_ body: () -> T) throws -> T {
+        let directory = try FileManager.default.url(for: .applicationSupportDirectory,
+                                                   in: .userDomainMask, appropriateFor: nil, create: true)
+        let file = directory.appendingPathComponent("\(domain).lock")
+        let fd = open(file.path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { close(fd) }
+        // Bound contention so a stalled process can't hang the menu or an agent.
+        let deadline = DispatchTime.now() + .seconds(2)
+        while flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            let code = errno
+            guard (code == EWOULDBLOCK || code == EINTR), DispatchTime.now() < deadline else {
+                throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+            }
+            usleep(20_000)
+        }
+        return body()
+    }
+
     static var sleepDisabled: Bool? {
         let result = run("/usr/bin/pmset", ["-g"])
         return result.status == 0 ? isDisabled(result.output) : nil
