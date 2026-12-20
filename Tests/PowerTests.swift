@@ -1,0 +1,40 @@
+import Foundation
+
+enum PowerTests {
+    static func main() throws {
+        // CI runs this branch as the standard account so getuid() is its real UID.
+        if CommandLine.arguments.count == 2 {
+            switch CommandLine.arguments[1] {
+            case "install": print(Power.install)
+            case "uninstall": print(Power.uninstall)
+            case "rule": print(Power.rule)
+            default: fatalError("Unknown fixture")
+            }
+            return
+        }
+        let off = ["-n", "/usr/bin/pmset", "-a", "disablesleep", "0"]
+        precondition(Power.allowSleepArguments(installed: true, legacy: false) == off)
+        precondition(Power.allowSleepArguments(installed: true, legacy: true) == off)
+        precondition(Power.allowSleepArguments(installed: false, legacy: true) ==
+            ["-n", "/Library/PrivilegedHelperTools/sleepbar-ctl", "off"])
+        precondition(Power.allowSleepArguments(installed: false, legacy: false) == nil)
+        precondition(Power.isDisabled(" SleepDisabled\t\t1\n") == true)
+        precondition(Power.isDisabled(" SleepDisabled   0") == false)
+        precondition(Power.isDisabled("Currently in use:\n sleep 10") == false)
+        precondition(Power.isDisabled(" SleepDisabled 11") == nil)
+        precondition(Power.isDisabled("error") == nil)
+        precondition(Power.rule == "#\(getuid()) ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0")
+        for (name, script) in [("install", Power.install), ("uninstall", Power.uninstall)] {
+            var error: NSDictionary?
+            let prompt = NSAppleScript(source: adminSource(script: script, prompt: "Test"))
+            precondition(prompt?.compileAndReturnError(&error) == true, "\(String(describing: error))")
+            // Round-trip the literal without executing the privileged operation.
+            let literal = NSAppleScript(source: "return " + appleScriptString(script))
+            let decoded = literal?.executeAndReturnError(&error).stringValue
+            precondition(decoded == script, "AppleScript changed the shell script")
+            try script.write(toFile: "build/\(name).sh", atomically: true, encoding: .utf8)
+        }
+        try (Power.rule + "\n").write(toFile: "build/rule", atomically: true, encoding: .utf8)
+        print("Power state, sudoers rule and authorization scripts passed")
+    }
+}

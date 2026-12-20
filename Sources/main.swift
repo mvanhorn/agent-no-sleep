@@ -2,9 +2,6 @@ import AppKit
 import ServiceManagement
 import IOKit
 
-let ctlPath = "/Library/PrivilegedHelperTools/sleepbar-ctl"
-let rulePath = "/etc/sudoers.d/sleepbar"
-
 @discardableResult
 func run(_ path: String, _ args: [String]) -> (status: Int32, output: String) {
     let p = Process()
@@ -28,9 +25,7 @@ func lidIsClosed() -> Bool {
     return (prop?.takeRetainedValue() as? Bool) ?? false
 }
 
-/// Built-in display brightness via the DisplayServices framework (private, but what
-/// brightness keys and many utilities use). Dimming keeps the session unlocked and
-/// screen capture working, unlike display sleep.
+/// Dimming leaves display sleep and lock policies alone.
 enum Brightness {
     typealias Getter = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
     typealias Setter = @convention(c) (CGDirectDisplayID, Float) -> Int32
@@ -49,9 +44,9 @@ enum Brightness {
         var v: Float = 0
         return g(id, &v) == 0 ? v : nil
     }
-    static func set(_ v: Float) {
-        guard let id = builtIn, let s = setter else { return }
-        _ = s(id, v)
+    static func set(_ v: Float) -> Bool {
+        guard let id = builtIn, let s = setter else { return false }
+        return s(id, v) == 0
     }
 }
 
@@ -59,14 +54,14 @@ func appleScriptString(_ s: String) -> String {
     "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
 }
 
-/// Runs a bundled script as root through the standard macOS admin password prompt.
-func runAsAdmin(script: String, args: [String], prompt: String) -> Bool {
-    var cmd = "\"/bin/bash \" & quoted form of " + appleScriptString(script)
-    for a in args { cmd += " & \" \" & quoted form of " + appleScriptString(a) }
-    let source = "do shell script \(cmd) with prompt \(appleScriptString(prompt)) with administrator privileges"
+func adminSource(script: String, prompt: String) -> String {
+    "do shell script \(appleScriptString(script)) with prompt \(appleScriptString(prompt)) with administrator privileges"
+}
+
+func runAsAdmin(script: String, prompt: String) -> Bool {
+    let source = adminSource(script: script, prompt: prompt)
     var err: NSDictionary?
-    NSAppleScript(source: source)?.executeAndReturnError(&err)
-    return err == nil
+    return NSAppleScript(source: source)?.executeAndReturnError(&err) != nil && err == nil
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -87,16 +82,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         get { defaults.object(forKey: "savedBrightness") as? Float }
         set { defaults.set(newValue, forKey: "savedBrightness") }
     }
-    var lidWasClosed = lidIsClosed()
+    var needsRepair = false
+    var managingSleep = false
 
-    var helperInstalled: Bool {
-        FileManager.default.fileExists(atPath: ctlPath) && FileManager.default.fileExists(atPath: rulePath)
-    }
-
-    var sleepDisabled: Bool {
-        run("/usr/bin/pmset", ["-g"]).output
-            .split(separator: "\n")
-            .contains { $0.contains("SleepDisabled") && $0.trimmingCharacters(in: .whitespaces).hasSuffix("1") }
+    var sleepDisabled: Bool? {
+        let result = run("/usr/bin/pmset", ["-g"])
+        return result.status == 0 ? Power.isDisabled(result.output) : nil
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
@@ -109,7 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.checkLid() }
 
-        if helperInstalled {
+        if Power.installed() {
             applyMode()
         } else {
             firstRunSetup()
@@ -124,25 +115,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let alert = NSAlert()
         alert.messageText = "Keep your Mac awake, even with the lid closed"
         alert.informativeText = """
-        Agent No Sleep stops your Mac from sleeping, including when you close the lid. \
-        It only sleeps when you choose Sleep Now from the menu bar.
+        This changes sleep for the whole Mac, even on battery. Keep it ventilated and use Sleep Now before putting it in a bag. Dimming the screen does not lock it.
 
-        macOS needs your password once to allow this. You can undo it any time with Uninstall in the menu.
+        An administrator must allow your account to turn sleep on and off without further prompts. The app will open at login. Choose Uninstall to remove this permission.
         """
         alert.addButton(withTitle: "Turn On")
         alert.addButton(withTitle: "Not Now")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
 
-        guard let res = Bundle.main.resourcePath else { return }
-        let ok = runAsAdmin(script: res + "/install.sh",
-                            args: [res + "/sleepbar-ctl", NSUserName()],
-                            prompt: "Agent No Sleep needs your password once to keep your Mac awake with the lid closed.")
-        if ok {
-            neverSleep = true
-            try? SMAppService.mainApp.register()
-        } else {
-            showError("Setup didn't finish, so your Mac will still sleep normally. Choose Set Up from the menu to try again.")
+        let script = Power.install + (Power.legacyInstalled() ? "\n" + Power.removeLegacy : "")
+        guard runAsAdmin(script: script, prompt: "Allow Agent No Sleep to manage sleep on this Mac.") else {
+            showError("Setup did not finish. Choose Set Up to try again.")
+            return
         }
+        guard setSleepDisabled(true) else { return }
+        neverSleep = true
+        if SMAppService.mainApp.status == .notRegistered { toggleLogin() }
         refreshIcon()
     }
 
@@ -150,20 +138,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @discardableResult
     func setSleepDisabled(_ on: Bool) -> Bool {
-        run("/usr/bin/sudo", ["-n", ctlPath, on ? "on" : "off"]).status == 0
+        let args: [String]
+        if on {
+            args = ["-n", "/usr/bin/pmset", "-a", "disablesleep", "1"]
+        } else if let off = Power.allowSleepArguments(installed: Power.installed(), legacy: Power.legacyInstalled()) {
+            args = off
+        } else {
+            return sleepDisabled == false
+        }
+        let result = run("/usr/bin/sudo", args)
+        needsRepair = result.status != 0 || sleepDisabled != on
+        if result.status == 0 { managingSleep = on }
+        refreshIcon()
+        if needsRepair {
+            showError("Could not confirm the sleep change. Choose Set Up to repair access, or Uninstall to restore normal sleep.")
+        }
+        return !needsRepair
     }
 
     func applyMode() {
-        guard helperInstalled else { return }
-        if sleepDisabled != neverSleep { setSleepDisabled(neverSleep) }
+        guard Power.installed(), !needsRepair else { return }
+        if sleepDisabled != neverSleep {
+            setSleepDisabled(neverSleep)
+        } else {
+            managingSleep = neverSleep
+        }
     }
 
     @objc func sleepNow() {
-        if helperInstalled && !setSleepDisabled(false) {
-            showError("Couldn't allow sleep. Try Set Up again from the menu.")
-            return
+        if (Power.installed() || Power.legacyInstalled()) && !setSleepDisabled(false) { return }
+        restoreBrightness()
+        if run("/usr/bin/pmset", ["sleepnow"]).status != 0 {
+            applyMode()
+            showError("macOS could not put this Mac to sleep.")
         }
-        run("/usr/bin/pmset", ["sleepnow"])
     }
 
     @objc func didWake() {
@@ -173,55 +181,83 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    func restoreBrightness() {
+        if let saved = savedBrightness, Brightness.set(saved) { savedBrightness = nil }
+    }
+
     func checkLid() {
-        let closed = lidIsClosed()
-        defer { lidWasClosed = closed }
-        if closed && !lidWasClosed && dimWhenClosed, let current = Brightness.get(), current > 0 {
+        guard managingSleep, dimWhenClosed, lidIsClosed() else {
+            restoreBrightness()
+            return
+        }
+        if savedBrightness == nil, let current = Brightness.get(), current > 0 {
             savedBrightness = current
-            Brightness.set(0)
-        } else if !closed, let saved = savedBrightness {
-            Brightness.set(saved)
-            savedBrightness = nil
+            if !Brightness.set(0) { savedBrightness = nil }
         }
     }
 
-    @objc func toggleDim() { dimWhenClosed.toggle() }
+    @objc func toggleDim() {
+        dimWhenClosed.toggle()
+        checkLid()
+    }
 
     @objc func toggleNeverSleep() {
-        neverSleep.toggle()
-        applyMode()
-        refreshIcon()
+        let desired = !(sleepDisabled ?? neverSleep)
+        if setSleepDisabled(desired) { neverSleep = desired }
+        checkLid()
     }
 
     @objc func toggleLogin() {
         let svc = SMAppService.mainApp
-        if svc.status == .enabled { try? svc.unregister() } else { try? svc.register() }
+        do {
+            if svc.status == .enabled { try svc.unregister() }
+            else if svc.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+            else { try svc.register() }
+        } catch {
+            showError("Could not update Open at Login. Check Login Items in System Settings.")
+        }
     }
 
     @objc func setUp() { firstRunSetup() }
 
     @objc func uninstall() {
-        guard let res = Bundle.main.resourcePath else { return }
-        if runAsAdmin(script: res + "/uninstall.sh", args: [],
-                      prompt: "Agent No Sleep needs your password to restore normal sleep.") {
-            try? SMAppService.mainApp.unregister()
-            NSApp.terminate(nil)
+        let script = Power.uninstall + (Power.legacyInstalled() ? "\n" + Power.removeLegacy : "")
+        guard runAsAdmin(script: script, prompt: "Restore normal sleep and remove Agent No Sleep permissions.") else {
+            showError("Uninstall did not finish. Check the sleep setting before closing the lid.")
+            return
         }
+        managingSleep = false
+        if SMAppService.mainApp.status != .notRegistered {
+            do { try SMAppService.mainApp.unregister() }
+            catch { showError("Remove Agent No Sleep from Login Items in System Settings.") }
+        }
+        NSApp.terminate(nil)
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        restoreBrightness()
+        if managingSleep && !setSleepDisabled(false) { return .terminateCancel }
+        return .terminateNow
     }
 
     // MARK: UI
 
     func refreshIcon() {
-        let awake = helperInstalled && sleepDisabled
-        let symbol = awake ? "sun.max.fill" : "moon.zzz"
-        item.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Agent No Sleep")
+        let awake = sleepDisabled == true
+        item.button?.image = MenuIcon.make(awake: awake)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        menu.removeAllItems()
-        let awake = helperInstalled && sleepDisabled
+        let installed = Power.installed()
+        configure(menu, installed: installed, awake: sleepDisabled,
+                  dim: dimWhenClosed, loginEnabled: SMAppService.mainApp.status == .enabled)
+    }
 
-        let status = NSMenuItem(title: awake ? "Never sleeping, even with the lid closed" : "Your Mac sleeps normally",
+    func configure(_ menu: NSMenu, installed: Bool, awake: Bool?, dim: Bool, loginEnabled: Bool) {
+        menu.removeAllItems()
+
+        let title = awake.map { $0 ? "Never sleeping, even with the lid closed" : "Your Mac sleeps normally" }
+        let status = NSMenuItem(title: title ?? "Sleep status unavailable",
                                 action: nil, keyEquivalent: "")
         status.isEnabled = false
         menu.addItem(status)
@@ -229,25 +265,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         menu.addItem(withTitle: "Sleep Now", action: #selector(sleepNow), keyEquivalent: "")
 
-        if helperInstalled {
+        if installed && !needsRepair {
             let never = menu.addItem(withTitle: "Never Sleep", action: #selector(toggleNeverSleep), keyEquivalent: "")
-            never.state = neverSleep ? .on : .off
-            let dim = menu.addItem(withTitle: "Dim Screen When Lid Closes", action: #selector(toggleDim), keyEquivalent: "")
-            dim.state = dimWhenClosed ? .on : .off
+            never.state = awake == nil ? .mixed : (awake == true ? .on : .off)
+            let dimItem = menu.addItem(withTitle: "Dim Screen When Lid Closes", action: #selector(toggleDim), keyEquivalent: "")
+            dimItem.state = dim ? .on : .off
         } else {
             menu.addItem(withTitle: "Set Up…", action: #selector(setUp), keyEquivalent: "")
         }
 
         let login = menu.addItem(withTitle: "Open at Login", action: #selector(toggleLogin), keyEquivalent: "")
-        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        login.state = loginEnabled ? .on : .off
 
         menu.addItem(.separator())
-        if helperInstalled {
+        if installed || Power.legacyInstalled() {
             menu.addItem(withTitle: "Uninstall…", action: #selector(uninstall), keyEquivalent: "")
         }
         menu.addItem(withTitle: "Quit Agent No Sleep", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         for i in menu.items where i.action != nil && i.action != #selector(NSApplication.terminate(_:)) { i.target = self }
-        refreshIcon()
+        item.button?.image = MenuIcon.make(awake: awake == true)
     }
 
     func showError(_ text: String) {
@@ -259,8 +295,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 }
 
+#if POWER_TESTS
+try PowerTests.main()
+#elseif MENU_CAPTURE
+Capture.main()
+#else
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
 app.setActivationPolicy(.accessory)
 app.run()
+#endif
