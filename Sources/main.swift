@@ -2,20 +2,6 @@ import AppKit
 import ServiceManagement
 import IOKit
 
-@discardableResult
-func run(_ path: String, _ args: [String]) -> (status: Int32, output: String) {
-    let p = Process()
-    p.executableURL = URL(fileURLWithPath: path)
-    p.arguments = args
-    let pipe = Pipe()
-    p.standardOutput = pipe
-    p.standardError = pipe
-    do { try p.run() } catch { return (-1, "\(error)") }
-    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-    p.waitUntilExit()
-    return (p.terminationStatus, String(decoding: data, as: UTF8.self))
-}
-
 /// Reads the lid (clamshell) state from IOPMrootDomain. No special permissions needed.
 func lidIsClosed() -> Bool {
     let root = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
@@ -85,10 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var needsRepair = false
     var managingSleep = false
 
-    var sleepDisabled: Bool? {
-        let result = run("/usr/bin/pmset", ["-g"])
-        return result.status == 0 ? Power.isDisabled(result.output) : nil
-    }
+    var sleepDisabled: Bool? { Power.sleepDisabled }
 
     func applicationDidFinishLaunching(_ note: Notification) {
         let menu = NSMenu()
@@ -97,6 +80,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let ws = NSWorkspace.shared.notificationCenter
         ws.addObserver(self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(settingsChanged), name: Power.settingsChanged, object: nil
+        )
 
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.checkLid() }
 
@@ -136,19 +122,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Actions
 
+    // Notifications are hints only. Never execute a command from a notification.
+    @objc func settingsChanged() {
+        defaults.synchronize()
+        let awake = sleepDisabled == true
+        managingSleep = Power.installed() && awake && neverSleep
+        if awake == neverSleep { needsRepair = false }
+        item.button?.image = MenuIcon.make(awake: awake)
+        checkLid()
+    }
+
     @discardableResult
     func setSleepDisabled(_ on: Bool) -> Bool {
-        let args: [String]
-        if on {
-            args = ["-n", "/usr/bin/pmset", "-a", "disablesleep", "1"]
-        } else if let off = Power.allowSleepArguments(installed: Power.installed(), legacy: Power.legacyInstalled()) {
-            args = off
-        } else {
-            return sleepDisabled == false
-        }
-        let result = run("/usr/bin/sudo", args)
-        needsRepair = result.status != 0 || sleepDisabled != on
-        if result.status == 0 { managingSleep = on }
+        let result = Power.setSleepDisabled(on)
+        needsRepair = result != .verified
+        if result != .failed { managingSleep = on }
         refreshIcon()
         if needsRepair {
             showError("Could not confirm the sleep change. Choose Set Up to repair access, or Uninstall to restore normal sleep.")

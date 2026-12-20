@@ -13,15 +13,19 @@ work=$(mktemp -d /private/tmp/ans-ci.XXXXXXXX)
 cleanup() {
     if [[ -f "$rule" ]]; then sudo -n /bin/sh "$work/uninstall.sh"; fi
     sudo -n dscl . -delete "/Users/$account"
-    rm -rf "$work"
+    sudo -n /bin/rm -rf "$work"
 }
 sudo -n dscl . -create "/Users/$account"
 trap cleanup EXIT
 sudo -n dscl . -create "/Users/$account" UniqueID "$uid"
 sudo -n dscl . -create "/Users/$account" PrimaryGroupID 20
 sudo -n dscl . -create "/Users/$account" UserShell /usr/bin/false
+mkdir "$work/home"
+sudo -n chown "$uid":staff "$work/home"
+sudo -n dscl . -create "/Users/$account" NFSHomeDirectory "$work/home"
 test "$(id -u "$account")" = "$uid"
 cp build/power-tests "$work/generate"
+cp "build/Agent No Sleep.app/Contents/MacOS/agent-no-sleep" "$work/agent-no-sleep"
 chmod 755 "$work" "$work/generate"
 cd "$work"
 generate() {
@@ -33,15 +37,28 @@ generate rule > expected-rule
 as_user() {
     sudo -n -u "$account" /usr/bin/sudo -n -k "$@"
 }
+cli() {
+    sudo -n -H -u "$account" ./agent-no-sleep "$@"
+}
+expect_no_setup() {
+    if cli on --json 2> error.json; then exit 1; else test "$?" = 77; fi
+    plutil -extract error raw -expect string error.json | grep setup >/dev/null
+}
+expect_no_setup
 if as_user /usr/bin/pmset -a disablesleep 0; then exit 1; fi
 sudo -n /bin/sh ./install.sh
 sudo -n cmp "$rule" ./expected-rule
 test "$(stat -f '%Su:%Sg:%Lp' "$rule")" = root:wheel:440
 if as_user /usr/bin/pmset -g; then exit 1; fi
-for state in 1 0; do
-    as_user /usr/bin/pmset -a disablesleep "$state"
+for mode in on off; do
+    if [[ "$mode" == on ]]; then state=1; else state=0; fi
+    cli "$mode"
     /usr/bin/pmset -g | grep -E "SleepDisabled[[:space:]]+$state$"
+    cli status --json | jq -e --arg mode "$mode" '.configured and (.sleepDisabled == ($mode == "on"))'
+    cli dim "$mode" --json | jq -e --arg mode "$mode" '.dimWhenClosed == ($mode == "on")'
+    cli status --json | jq -e --arg mode "$mode" '.dimWhenClosed == ($mode == "on")'
 done
 sudo -n /bin/sh ./uninstall.sh
 test ! -e "$rule"
+expect_no_setup
 if as_user /usr/bin/pmset -a disablesleep 0; then exit 1; fi

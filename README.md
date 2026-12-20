@@ -4,7 +4,7 @@
 
 Close your MacBook and let your agent finish the job. When you want the Mac to sleep, pick Sleep Now from the menu bar.
 
-[Mac downloads](https://github.com/mvanhorn/agent-no-sleep/releases) · [Build from source](#build-from-source) · [MIT license](LICENSE)
+[Mac downloads](https://github.com/mvanhorn/agent-no-sleep/releases) · [Command line](#command-line) · [Build from source](#build-from-source) · [MIT license](LICENSE)
 
 <img src="docs/menu.png" width="315" alt="The crossed-out moon opens a menu with Sleep Now, Never Sleep, Dim Screen When Lid Closes, Open at Login, Uninstall and Quit.">
 
@@ -13,6 +13,33 @@ Close your MacBook and let your agent finish the job. When you want the Mac to s
 Requires an Apple silicon Mac running macOS 13 or later. Unzip the app, move it to Applications, and open it. Choose Turn On and approve the macOS administrator prompt. The app starts at login unless you uncheck Open at Login.
 
 Never Sleep affects the whole Mac, even on battery. Keep it on a [well-ventilated surface](https://support.apple.com/en-us/102336). Before putting it in a bag, choose Sleep Now and check that it went to sleep. Running jobs can drain the battery and heat up a closed laptop.
+
+## Command line
+
+Version 2.2 includes `agent-no-sleep`. With the app in Applications, link the command into a directory on your PATH. The link follows app updates.
+
+```sh
+mkdir -p "$HOME/.local/bin"
+ln -s "/Applications/Agent No Sleep.app/Contents/MacOS/agent-no-sleep" "$HOME/.local/bin/agent-no-sleep"
+export PATH="$HOME/.local/bin:$PATH"
+agent-no-sleep status --json
+```
+
+If `configured` is false, run `agent-no-sleep setup` once from an administrator account, or use Set Up in the menu to authorize a standard account. Run the command as yourself. Only setup and permission removal can prompt for a password. Terminal setup installs the permission without changing the current sleep setting or adding a login item.
+
+```sh
+agent-no-sleep on          # Keep the Mac awake with the lid closed
+agent-no-sleep status      # Read the actual system setting
+agent-no-sleep dim off     # Stop dimming on lid close
+agent-no-sleep dim on      # Restore lid dimming
+agent-no-sleep off         # Allow normal sleep
+```
+
+`agent-no-sleep sleep` asks the Mac to sleep immediately. This can interrupt SSH. The menu app restores your saved choice when the Mac wakes. Without the app running, use `agent-no-sleep on` again after wake. The CLI works over SSH, but only the running menu app watches the lid and changes brightness.
+
+Use `--json` for scripts. For example, `agent-no-sleep status --json` can return `{"configured":true,"dimWhenClosed":true,"sleepDisabled":false}`. Here the account has the permission installed and the Mac can sleep. Errors go to stderr. Exit codes are 0 for success, 64 for invalid arguments, 77 for permission problems and 1 for other failures. JSON mode never prompts.
+
+For a CLI-only install, `agent-no-sleep remove-permission` restores normal sleep and removes the current account's rule. If you also enabled Open at Login, use Uninstall in the app to remove the login item. Remove the link with `rm "$HOME/.local/bin/agent-no-sleep"`.
 
 ## Why I built it
 

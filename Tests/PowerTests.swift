@@ -18,6 +18,21 @@ enum PowerTests {
         precondition(Power.allowSleepArguments(installed: false, legacy: true) ==
             ["-n", "/Library/PrivilegedHelperTools/sleepbar-ctl", "off"])
         precondition(Power.allowSleepArguments(installed: false, legacy: false) == nil)
+        var changes: [Bool] = []
+        let rejected = Power.requestSleep(wasDisabled: true, change: {
+            changes.append($0)
+            return .verified
+        }, sleep: { false }, notify: {})
+        precondition(rejected == .rejected && changes == [false, true])
+        let denied = Power.requestSleep(wasDisabled: true, change: { _ in .failed },
+                                        sleep: { fatalError("Permission denied") }, notify: {})
+        precondition(denied == .denied)
+        let uncertain = Power.requestSleep(wasDisabled: true, change: { $0 ? .failed : .unconfirmed },
+                                           sleep: { fatalError("Change unconfirmed") }, notify: {})
+        precondition(uncertain == .restoreFailed)
+        let requested = Power.requestSleep(wasDisabled: false, change: { _ in fatalError("Already allowed") },
+                                           sleep: { true }, notify: {})
+        precondition(requested == .requested)
         precondition(Power.isDisabled(" SleepDisabled\t\t1\n") == true)
         precondition(Power.isDisabled(" SleepDisabled   0") == false)
         precondition(Power.isDisabled("Currently in use:\n sleep 10") == false)
