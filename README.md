@@ -2,6 +2,8 @@
 
 A macOS menu bar app that keeps your Mac awake, even with the lid closed, so AI agents can keep working. The Mac only sleeps when you choose **Sleep Now**.
 
+<img src="docs/menu.png" alt="Agent No Sleep menu: Never sleeping, even with the lid closed. Sleep Now, Never Sleep, Dim Screen When Lid Closes, Open at Login, Uninstall, Quit." width="400">
+
 ## The problem
 
 I wanted a menu bar app that was a hard "never allow my laptop to sleep" switch plus a "go to sleep now" button:
