@@ -45,8 +45,12 @@ expect_no_setup() {
     plutil -extract error raw -expect string error.json | grep setup >/dev/null
 }
 expect_no_setup
+sudo -n -H -u "$account" ./generate authorize
+test ! -e "$rule"
 if as_user /usr/bin/pmset -a disablesleep 0; then exit 1; fi
 sudo -n /bin/sh ./install.sh
+if cli remove-permission --json 2> error.json; then exit 1; else test "$?" = 77; fi
+plutil -extract error raw -expect string error.json | grep 'Administrator command failed' >/dev/null
 sudo -n cmp "$rule" ./expected-rule
 test "$(stat -f '%Su:%Sg:%Lp' "$rule")" = root:wheel:440
 if as_user /usr/bin/pmset -g; then exit 1; fi

@@ -8,6 +8,13 @@ enum PowerTests {
             case "install": print(Power.install)
             case "uninstall": print(Power.uninstall)
             case "rule": print(Power.rule)
+            case "authorize":
+                // Before setup this account cannot validate sudo credentials.
+                // Even with the lock held, setup must reach that check first.
+                try Power.withSettingsLock {
+                    let result = run("./agent-no-sleep", ["setup"])
+                    precondition(result.status == 77 && result.output.contains("Administrator command failed"))
+                }
             case "contend":
                 // Hold the menu app's lock until another process times out.
                 try Power.withSettingsLock {

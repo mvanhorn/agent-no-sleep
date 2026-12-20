@@ -77,11 +77,8 @@ func changeSleep(_ on: Bool) {
     }
 }
 
-func authorize(_ script: String) {
-    guard getuid() != 0 else { fail("Run as your own account without sudo.", code: 77) }
-    // Only explicit setup/removal can prompt. JSON mode never waits for a password.
-    let flags = json ? ["-n"] : []
-    let result = run("/usr/bin/sudo", flags + ["/bin/sh", "-c", script])
+func runAdmin(_ arguments: [String]) {
+    let result = run("/usr/bin/sudo", arguments)
     guard result.status == 0 else {
         fail("Administrator command failed. \(result.output.trimmingCharacters(in: .whitespacesAndNewlines))", code: 77)
     }
@@ -119,17 +116,22 @@ case ["sleep"]:
         case .restoreFailed: fail("Sleep failed and Never Sleep could not be restored.")
         }
     }
-case ["setup"]:
+case ["setup"], ["remove-permission"]:
+    guard getuid() != 0 else { fail("Run as your own account without sudo.", code: 77) }
+    let install = args[0] == "setup"
+    if !install { requireSetup() }
+    // A password prompt must never block Sleep Now or Quit. If credentials
+    // expire while waiting for the lock, fail without prompting again.
+    if !json { runAdmin(["-v"]) }
     withSettingsLock {
-        authorize(Power.install + (Power.legacyInstalled() ? "\n" + Power.removeLegacy : ""))
-        requireSetup()
-        notifyApp()
-        status()
-    }
-case ["remove-permission"]:
-    withSettingsLock {
-        requireSetup()
-        authorize(Power.uninstall)
+        if install {
+            let script = Power.install + (Power.legacyInstalled() ? "\n" + Power.removeLegacy : "")
+            runAdmin(["-n", "/bin/sh", "-c", script])
+            requireSetup()
+        } else {
+            requireSetup()
+            runAdmin(["-n", "/bin/sh", "-c", Power.uninstall])
+        }
         notifyApp()
         status()
     }
