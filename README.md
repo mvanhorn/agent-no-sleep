@@ -1,60 +1,58 @@
+<img align="right" src="docs/icon.png" width="112" alt="Agent No Sleep">
+
 # Agent No Sleep
 
-A macOS menu bar app that keeps your Mac awake, even with the lid closed, so AI agents can keep working. The Mac only sleeps when you choose **Sleep Now**.
+Close your MacBook and let your agent finish the job. When you want the Mac to sleep, pick Sleep Now from the menu bar.
 
-<img src="docs/menu.png" alt="Agent No Sleep menu: Never sleeping, even with the lid closed. Sleep Now, Never Sleep, Dim Screen When Lid Closes, Open at Login, Uninstall, Quit." width="400">
+[Mac downloads](https://github.com/mvanhorn/agent-no-sleep/releases) · [Build from source](#build-from-source) · [MIT license](LICENSE)
 
-## The problem
+<img src="docs/menu.png" width="315" alt="The crossed-out Z opens a menu with Sleep Now, Never Sleep, Dim Screen When Lid Closes, Open at Login, Uninstall and Quit.">
 
-I wanted a menu bar app that was a hard "never allow my laptop to sleep" switch plus a "go to sleep now" button:
+## Install
 
-> I have an idea to make Sleep Bar be the "never allow my laptop to sleep / disable sleep" and "go to sleep now" menu bar. I want this to be hardcore for lid closers. I generally want it to be "NEVER SLEEP" unless I sleep it manually from the app.
+Requires an Apple silicon Mac running macOS 13 or later. Unzip the app, move it to Applications, and open it. Choose Turn On and approve the macOS administrator prompt. The app starts at login unless you uncheck Open at Login.
 
-Existing tools (Amphetamine, Caffeine, `caffeinate`) stop *idle* sleep, but closing the lid still sleeps the Mac unless you plug in an external display. That kills anything running on it: agents, long builds, remote sessions.
+Never Sleep affects the whole Mac, even on battery. Keep it on a [well-ventilated surface](https://support.apple.com/en-us/102336). Before putting it in a bag, choose Sleep Now and check that it went to sleep. Running jobs can drain the battery and heat up a closed laptop.
 
-macOS does have a real "never sleep" switch, `sudo pmset disablesleep 1`, and it does survive a closed lid. But it's all or nothing:
+## Why I built it
 
-- **It breaks sleeping on purpose.** Apple menu > Sleep stops working. There's no way to say "never sleep, except when I tell you to" without going back to the terminal and running `sudo pmset disablesleep 0`.
-- **It doesn't handle the screen.** Close the lid and the display stays lit under it, burning battery and heat, because nothing dims or turns it off.
-- **It's a hidden terminal command.** Most people who'd want this don't know it exists.
+I wanted to start an agent, close the lid, and come back to finished work. Keeping the Mac awake while it's idle only solves half the problem. Close the lid and the agent can still stall.
 
-Agent No Sleep wraps that switch in a menu bar app: never sleep is the default, **Sleep Now** actually sleeps the Mac and turns never-sleep back on when it wakes, and the screen dims when the lid closes.
+The Terminal command `sudo pmset -a disablesleep 1` keeps the Mac awake with the lid closed. The catch is that it also gets in the way when you actually want to sleep the Mac. Sleep Now lifts that restriction, asks macOS to sleep, then restores Never Sleep when the Mac wakes.
 
-Then the second half of the problem showed up:
+## Using the menu
 
-> I don't want to lock the Mac. What if I want an agent to control it behind the scenes?
+- The crossed-out Z means Never Sleep is on. Click Never Sleep to allow normal sleep again. The icon changes to Zzz.
+- Dim Screen When Lid Closes saves the built-in display brightness, sets it to zero, and restores it when you open the lid. This lets a screen-sharing agent keep working without the app requesting display sleep.
+- Dimming does not lock the Mac. Your [macOS lock settings](https://support.apple.com/guide/mac-help/mchlp2270/mac) still apply. The app cannot unlock a session or guarantee that screen capture stays available.
+- Quit restores normal sleep. Reopening the app reapplies your last choice.
+- Uninstall restores normal sleep, removes the permission and login item, and quits. You can then move the app to the Trash.
 
-The obvious fix for a lit screen under a closed lid is to turn the display off. But on macOS, display sleep triggers the lock screen and blacks out screen capture. An agent driving the Mac remotely (screen sharing, computer use, clicking through a popup or a captcha) then sees a black screen or a login prompt. So the Mac has to stay awake **and** unlocked with the lid closed.
+If the icon is hidden behind the notch, hold Command and drag another menu bar item out of the way.
 
-## What it does
+## What the admin prompt allows
 
-- **Never sleeps by default.** On first launch it asks for your password once and turns on `pmset disablesleep`, which keeps the Mac awake even with the lid closed.
-- **Sleep Now** from the menu bar lets the Mac sleep, then turns never-sleep back on when it wakes.
-- **Dims instead of locks.** When the lid closes it sets the built-in screen's brightness to 0. When the lid opens it restores your brightness. No display sleep, so no lock screen, and screen capture keeps working for agents.
-- **Open at Login**, plus **Uninstall** to restore normal macOS sleep and remove the helper.
+[Power.swift](Sources/Power.swift) installs a root-owned rule in `/private/etc/sudoers.d/agent-no-sleep-<uid>`. Any process running as your account can then run exactly these two commands as root without a password under this rule.
 
-Menu bar icon: a sun means the Mac is being kept awake; a moon means it sleeps normally.
+```sh
+/usr/bin/pmset -a disablesleep 1
+/usr/bin/pmset -a disablesleep 0
+```
 
-## Build and install
+There is no background helper or network service. Upgrading from Sleep Bar removes its old helper and rule during setup. The app checks the lid every two seconds. Dimming relies on Apple's private DisplayServices framework and may stop working after a macOS update.
 
-Requires macOS 13+ on Apple silicon and the Xcode command line tools.
+### Recovery
+
+The sleep setting can survive a crash or a force quit. If the app is gone, run `sudo /usr/bin/pmset -a disablesleep 0` in Terminal to allow normal sleep. Press the brightness-up key if the display is still dark. To remove this version's permission without the app, run `sudo /bin/rm -f "/private/etc/sudoers.d/agent-no-sleep-$(id -u)"` from the account that installed it.
+
+## Build from source
+
+Install the Xcode command line tools, then run the following in the repository.
 
 ```sh
 ./build.sh
-cp -R "build/Agent No Sleep.app" /Applications/
+ditto "build/Agent No Sleep.app" "/Applications/Agent No Sleep.app"
 open "/Applications/Agent No Sleep.app"
 ```
 
-## How it works
-
-- `Sources/main.swift`: the whole app (a menu bar item, the lid watcher, the brightness control).
-- `Resources/install.sh` installs `Resources/sleepbar-ctl` as a root-owned helper in `/Library/PrivilegedHelperTools/` and adds a sudoers rule that lets your user run only that helper. The helper can do exactly two things: `pmset disablesleep 1` and `pmset disablesleep 0`.
-- `Resources/uninstall.sh` turns sleep back on and removes the helper and the sudoers rule.
-- The lid state is read from `AppleClamshellState` every 2 seconds (no special permissions needed).
-
-## Caveats
-
-- **Dimming uses a private Apple API** (`DisplayServices`, the same one the brightness keys use). Many brightness utilities rely on it, but a macOS update could break it. If it does, dimming stops working; never-sleep is unaffected.
-- **Heat.** A closed laptop running agents in a bag can get hot. macOS still protects itself at critical temperatures, but don't pack it away while it's working hard.
-- **Battery.** Never-sleep on battery will drain it. Use Sleep Now when you're done.
-- If your menu bar is crowded, the icon can end up hidden behind the notch. Hold ⌘ and drag it somewhere visible, or quit a few other menu bar apps.
+Local builds use an ad hoc signature. Run `Tests/test.sh` to check the app bundle, sleep status parsing and authorization scripts without changing power settings. GitHub Actions also exercises the switch and captures the menu on a disposable Mac.
