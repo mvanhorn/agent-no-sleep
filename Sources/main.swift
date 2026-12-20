@@ -138,7 +138,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @discardableResult
     func setSleepDisabled(_ on: Bool) -> Bool {
-        let result = run("/usr/bin/sudo", ["-n", "/usr/bin/pmset", "-a", "disablesleep", on ? "1" : "0"])
+        let args: [String]
+        if on {
+            args = ["-n", "/usr/bin/pmset", "-a", "disablesleep", "1"]
+        } else if let off = Power.allowSleepArguments(installed: Power.installed(), legacy: Power.legacyInstalled()) {
+            args = off
+        } else {
+            return sleepDisabled == false
+        }
+        let result = run("/usr/bin/sudo", args)
         needsRepair = result.status != 0 || sleepDisabled != on
         if result.status == 0 { managingSleep = on }
         refreshIcon()
@@ -158,7 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func sleepNow() {
-        if Power.installed() && !setSleepDisabled(false) { return }
+        if (Power.installed() || Power.legacyInstalled()) && !setSleepDisabled(false) { return }
         restoreBrightness()
         if run("/usr/bin/pmset", ["sleepnow"]).status != 0 {
             applyMode()

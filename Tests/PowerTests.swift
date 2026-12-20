@@ -2,6 +2,22 @@ import Foundation
 
 enum PowerTests {
     static func main() throws {
+        // CI runs this branch as the standard account so getuid() is its real UID.
+        if CommandLine.arguments.count == 2 {
+            switch CommandLine.arguments[1] {
+            case "install": print(Power.install)
+            case "uninstall": print(Power.uninstall)
+            case "rule": print(Power.rule)
+            default: fatalError("Unknown fixture")
+            }
+            return
+        }
+        let off = ["-n", "/usr/bin/pmset", "-a", "disablesleep", "0"]
+        precondition(Power.allowSleepArguments(installed: true, legacy: false) == off)
+        precondition(Power.allowSleepArguments(installed: true, legacy: true) == off)
+        precondition(Power.allowSleepArguments(installed: false, legacy: true) ==
+            ["-n", "/Library/PrivilegedHelperTools/sleepbar-ctl", "off"])
+        precondition(Power.allowSleepArguments(installed: false, legacy: false) == nil)
         precondition(Power.isDisabled(" SleepDisabled\t\t1\n") == true)
         precondition(Power.isDisabled(" SleepDisabled   0") == false)
         precondition(Power.isDisabled("Currently in use:\n sleep 10") == false)

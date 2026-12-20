@@ -5,9 +5,17 @@ enum Power {
     static let rulePath = "/private/etc/sudoers.d/agent-no-sleep-\(getuid())"
     static let rule = "#\(getuid()) ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0"
     static let installed = { FileManager.default.fileExists(atPath: rulePath) }
+    static let legacyHelper = "/Library/PrivilegedHelperTools/sleepbar-ctl"
     static let legacyInstalled = {
         FileManager.default.fileExists(atPath: "/etc/sudoers.d/sleepbar") &&
-        FileManager.default.fileExists(atPath: "/Library/PrivilegedHelperTools/sleepbar-ctl")
+        FileManager.default.fileExists(atPath: legacyHelper)
+    }
+
+    // An upgrade can be declined while the old helper is still keeping the Mac awake.
+    static func allowSleepArguments(installed: Bool, legacy: Bool) -> [String]? {
+        if installed { return ["-n", "/usr/bin/pmset", "-a", "disablesleep", "0"] }
+        if legacy { return ["-n", legacyHelper, "off"] }
+        return nil
     }
 
     // Keep privileged code inside the signed executable. Never execute a script
