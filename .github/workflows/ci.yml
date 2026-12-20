@@ -1,0 +1,25 @@
+name: macOS
+on:
+  push:
+    branches: [main, launch/midnight]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: ./build.sh
+      - name: Capture menu on the isolated runner
+        run: |
+          swiftc -D MENU_CAPTURE Sources/*.swift Tests/Capture.swift -o build/capture
+          build/capture
+      - uses: actions/upload-artifact@v4
+        with:
+          name: menu
+          path: build/menu.png
+          if-no-files-found: error

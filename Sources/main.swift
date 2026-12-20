@@ -213,13 +213,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func refreshIcon() {
         let awake = helperInstalled && sleepDisabled
-        let symbol = awake ? "sun.max.fill" : "moon.zzz"
-        item.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Agent No Sleep")
+        item.button?.image = MenuIcon.make(awake: awake)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        let installed = helperInstalled
+        configure(menu, installed: installed, awake: installed && sleepDisabled,
+                  dim: dimWhenClosed, loginEnabled: SMAppService.mainApp.status == .enabled)
+    }
+
+    func configure(_ menu: NSMenu, installed: Bool, awake: Bool, dim: Bool, loginEnabled: Bool) {
         menu.removeAllItems()
-        let awake = helperInstalled && sleepDisabled
 
         let status = NSMenuItem(title: awake ? "Never sleeping, even with the lid closed" : "Your Mac sleeps normally",
                                 action: nil, keyEquivalent: "")
@@ -229,25 +233,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         menu.addItem(withTitle: "Sleep Now", action: #selector(sleepNow), keyEquivalent: "")
 
-        if helperInstalled {
+        if installed {
             let never = menu.addItem(withTitle: "Never Sleep", action: #selector(toggleNeverSleep), keyEquivalent: "")
-            never.state = neverSleep ? .on : .off
-            let dim = menu.addItem(withTitle: "Dim Screen When Lid Closes", action: #selector(toggleDim), keyEquivalent: "")
-            dim.state = dimWhenClosed ? .on : .off
+            never.state = awake ? .on : .off
+            let dimItem = menu.addItem(withTitle: "Dim Screen When Lid Closes", action: #selector(toggleDim), keyEquivalent: "")
+            dimItem.state = dim ? .on : .off
         } else {
             menu.addItem(withTitle: "Set Up…", action: #selector(setUp), keyEquivalent: "")
         }
 
         let login = menu.addItem(withTitle: "Open at Login", action: #selector(toggleLogin), keyEquivalent: "")
-        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        login.state = loginEnabled ? .on : .off
 
         menu.addItem(.separator())
-        if helperInstalled {
+        if installed {
             menu.addItem(withTitle: "Uninstall…", action: #selector(uninstall), keyEquivalent: "")
         }
         menu.addItem(withTitle: "Quit Agent No Sleep", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         for i in menu.items where i.action != nil && i.action != #selector(NSApplication.terminate(_:)) { i.target = self }
-        refreshIcon()
+        item.button?.image = MenuIcon.make(awake: awake)
     }
 
     func showError(_ text: String) {
@@ -259,8 +263,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 }
 
+#if MENU_CAPTURE
+Capture.main()
+#else
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
 app.setActivationPolicy(.accessory)
 app.run()
+#endif
