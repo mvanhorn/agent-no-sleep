@@ -6,7 +6,7 @@ Close your MacBook and let your agent finish the job. When you want the Mac to s
 
 [Mac downloads](https://github.com/mvanhorn/agent-no-sleep/releases) · [Build from source](#build-from-source) · [MIT license](LICENSE)
 
-<img src="docs/menu.png" width="315" alt="The crossed-out Z opens a menu with Sleep Now, Never Sleep, Dim Screen When Lid Closes, Open at Login, Uninstall and Quit.">
+<img src="docs/menu.png" width="315" alt="The crossed-out moon opens a menu with Sleep Now, Never Sleep, Dim Screen When Lid Closes, Open at Login, Uninstall and Quit.">
 
 ## Install
 
@@ -22,7 +22,7 @@ The Terminal command `sudo pmset -a disablesleep 1` keeps the Mac awake with the
 
 ## Using the menu
 
-- The crossed-out Z means Never Sleep is on. Click Never Sleep to allow normal sleep again. The icon changes to Zzz.
+- The crossed-out moon means Never Sleep is on. Click Never Sleep to allow normal sleep again. The icon changes to Zzz.
 - Dim Screen When Lid Closes saves the built-in display brightness, sets it to zero, and restores it when you open the lid. This lets a screen-sharing agent keep working without the app requesting display sleep.
 - Dimming does not lock the Mac. Your [macOS lock settings](https://support.apple.com/guide/mac-help/mchlp2270/mac) still apply. The app cannot unlock a session or guarantee that screen capture stays available.
 - Quit restores normal sleep. Reopening the app reapplies your last choice.

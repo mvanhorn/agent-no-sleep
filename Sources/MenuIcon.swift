@@ -6,31 +6,22 @@ enum MenuIcon {
             idle.isTemplate = true
             return idle
         }
-        let icon = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
-            NSColor.black.setStroke()
-            let ring = NSBezierPath(ovalIn: NSRect(x: 1, y: 1, width: 16, height: 16))
-            ring.lineWidth = 1.55
-
-            let z = NSBezierPath()
-            z.move(to: NSPoint(x: 5.8, y: 12))
-            z.line(to: NSPoint(x: 12.4, y: 12))
-            z.line(to: NSPoint(x: 5.6, y: 6))
-            z.line(to: NSPoint(x: 12.2, y: 6))
-            z.lineCapStyle = .round
-            z.lineJoinStyle = .round
-            z.lineWidth = 1.65
-            z.stroke()
+        let icon = NSImage(size: NSSize(width: 22, height: 18), flipped: false) { _ in
+            NSColor.black.set()
+            NSBezierPath(ovalIn: NSRect(x: 3.25, y: 1.25, width: 15.5, height: 15.5)).fill()
 
             let slash = NSBezierPath()
-            slash.move(to: NSPoint(x: 3.4, y: 14.6))
-            slash.line(to: NSPoint(x: 14.6, y: 3.4))
+            slash.move(to: NSPoint(x: 4, y: 2))
+            slash.line(to: NSPoint(x: 18, y: 16))
+            slash.lineCapStyle = .round
+            // Cut the crescent and leave a clear gap either side of the slash.
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current?.cgContext.setBlendMode(.clear)
-            slash.lineWidth = 3.0
+            NSBezierPath(ovalIn: NSRect(x: 9.5, y: 6.7, width: 13.5, height: 13.5)).fill()
+            slash.lineWidth = 4
             slash.stroke()
             NSGraphicsContext.restoreGraphicsState()
-            ring.stroke()
-            slash.lineWidth = 1.5
+            slash.lineWidth = 1.9
             slash.stroke()
             return true
         }
