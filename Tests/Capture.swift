@@ -16,18 +16,31 @@ struct Capture {
             let frame = button.window!.frame
             let width = ceil(menu.size.width)
             let screen = NSScreen.main!.frame
-            let x = max(0, min(frame.midX - width + 46, screen.width - width - 24))
-            let rect = "\(Int(x)),0,\(Int(width + 24)),\(Int(menu.size.height + 62))"
-            print("Menu bounds", frame, menu.size, rect)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            let height = menu.size.height
+            // Menu tracking nests the main run loop. Capture on a separate queue.
+            DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
+                let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+                let bounds = windows.compactMap { window -> CGRect? in
+                    guard window[kCGWindowOwnerPID as String] as? Int32 == getpid(),
+                          let rect = window[kCGWindowBounds as String] as? NSDictionary
+                    else { return nil }
+                    return CGRect(dictionaryRepresentation: rect)
+                }
+                let panel = bounds.first { $0.height > 100 && $0.width > 180 }
+                let left = panel?.minX ?? min(frame.minX, screen.width - width - 6)
+                let right = panel?.maxX ?? left + width
+                let x = max(0, min(frame.minX, left) - 8)
+                let w = min(screen.width, max(frame.maxX, right) + 8) - x
+                let h = panel.map { $0.maxY + 10 } ?? height + 55
+                let rect = "\(Int(x)),0,\(Int(w)),\(Int(h))"
+                print("Menu bounds", frame, bounds, rect)
                 let result = run("/usr/sbin/screencapture", ["-x", "-R", rect, "build/menu.png"])
                 print(result.output)
-                menu.cancelTracking()
                 exit(result.status)
             }
             button.performClick(nil)
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { exit(1) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 15) { exit(1) }
         withExtendedLifetime(delegate) { app.run() }
     }
 }
