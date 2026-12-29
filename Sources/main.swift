@@ -77,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var pendingSleep: DispatchWorkItem?
     var pendingWakeRestore: DispatchWorkItem?
     let sleepRunner = Power.SleepRunner()
+    var sleepCycle = Power.SleepCycle()
 
     var sleepDisabled: Bool? { Power.sleepDisabled }
 
@@ -88,6 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let ws = NSWorkspace.shared.notificationCenter
         ws.addObserver(self, selector: #selector(willSleep), name: NSWorkspace.willSleepNotification, object: nil)
         ws.addObserver(self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
+        ws.addObserver(self, selector: #selector(screenWoke), name: NSWorkspace.screensDidWakeNotification, object: nil)
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(settingsChanged), name: Power.settingsChanged, object: nil
         )
@@ -187,6 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @discardableResult
     func cancelPendingSleep() -> UInt64 {
+        sleepCycle = Power.SleepCycle()
         pendingSleep?.cancel()
         pendingSleep = nil
         return sleepRunner.cancel()
@@ -198,8 +201,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     static func hidIdleSeconds() -> TimeInterval {
+        // Quartz's all-events timer can reset even when no device moved.
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOHIDSystem"))
+        if service != 0 {
+            defer { IOObjectRelease(service) }
+            let idle = IORegistryEntryCreateCFProperty(service, "HIDIdleTime" as CFString, kCFAllocatorDefault, 0)
+            if let ns = idle?.takeRetainedValue() as? NSNumber { return ns.doubleValue / 1e9 }
+        }
         guard let anyEvent = CGEventType(rawValue: ~0) else { return 0 }
         return CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: anyEvent)
+    }
+
+    static func deliberateInput(within seconds: TimeInterval) -> Bool {
+        [CGEventType.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel].contains {
+            CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) < seconds
+        }
     }
 
     @objc func sleepNow() {
@@ -217,6 +233,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func scheduleSleep(token: UInt64, started: TimeInterval) {
         guard sleepRunner.isCurrent(token) else { return }
         let elapsed = ProcessInfo.processInfo.systemUptime - started
+        if Self.deliberateInput(within: elapsed) {
+            cancelPendingSleep()
+            applyMode()
+            return
+        }
         switch Power.sleepSettle(
             elapsed: elapsed,
             idleSeconds: Self.hidIdleSeconds(),
@@ -232,27 +253,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
         case .sleep:
             performSleep(token: token)
+        case .timedOut:
+            cancelPendingSleep()
+            applyMode()
+            showError("Sleep Now canceled because input stayed active. Try again and lift your hand off the trackpad.")
         }
     }
 
     private func performSleep(token: UInt64) {
+        sleepCycle.sent(at: Date())
         sleepRunner.start(token: token) { [weak self] ok in
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.sleepRunner.isCurrent(token) else { return }
                 if !ok {
+                    self.cancelPendingSleep()
                     self.applyMode()
                     self.showError("macOS could not put this Mac to sleep.")
+                    return
+                }
+                // A successful pmset exit only means macOS accepted the request.
+                // A canceled transition can turn the display back on without didWake.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                    guard let self, self.sleepRunner.isCurrent(token),
+                          CGDisplayIsAsleep(CGMainDisplayID()) == 0 else { return }
+                    self.screenWoke()
                 }
             }
         }
     }
 
     @objc func willSleep() {
-        cancelPendingSleep()
+        if sleepCycle.sentAt == nil { cancelPendingSleep() }
         cancelPendingWakeRestore()
     }
 
+    @objc func screenWoke() {
+        if sleepCycle.sentAt != nil { didWake() }
+    }
+
     @objc func didWake() {
+        let now = Date()
+        let input = sleepCycle.sentAt.map { Self.deliberateInput(within: now.timeIntervalSince($0)) } ?? false
+        switch sleepCycle.wake(at: now, intentionalInput: input) {
+        case .retry:
+            cancelPendingWakeRestore()
+            let token = sleepRunner.cancel()
+            scheduleSleep(token: token, started: ProcessInfo.processInfo.systemUptime)
+            return
+        case .interrupted:
+            cancelPendingSleep()
+            applyMode()
+            showError("Your Mac woke immediately twice. Sleep Now stopped retrying.")
+            return
+        case .unrelated:
+            if sleepCycle.retrying { return } // Duplicate system wake while waiting for quiet.
+        case .restore:
+            break
+        }
         cancelPendingSleep()
         cancelPendingWakeRestore()
         let work = DispatchWorkItem { [weak self] in

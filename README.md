@@ -55,6 +55,7 @@ The Terminal command `sudo pmset -a disablesleep 1` keeps the Mac awake with the
 
 ## Using the menu
 
+- After choosing Sleep Now, lift your hand from the trackpad. The app waits for 1.5 seconds of quiet input. A new click, keystroke or scroll cancels the request. If the display wakes immediately, the app can retry once. It stops if input stays active for seven seconds.
 - The crossed-out moon means Never Sleep is on. Click Never Sleep to allow normal sleep again. The icon changes to Zzz.
 - Dim Screen When Lid Closes saves the built-in display brightness, sets it to zero, and restores it when you open the lid. This lets a screen-sharing agent keep working without the app requesting display sleep.
 - Dimming does not lock the Mac. Your [macOS lock settings](https://support.apple.com/guide/mac-help/mchlp2270/mac) still apply. The app cannot unlock a session or guarantee that screen capture stays available.

@@ -63,23 +63,22 @@ enum Power {
     enum SleepSettle: Equatable {
         case wait(TimeInterval)
         case sleep
+        case timedOut
     }
 
-    // Menu clicks leave trailing trackpad and mouse-up HID events that can wake
-    // a Mac right back out of Software Sleep. Wait briefly for input and powerd
-    // to settle, bounded by maxWait so noisy hardware cannot stall Sleep Now.
+    // Never turn a timeout into a sleep request while the trackpad is active.
     static func sleepSettle(
         elapsed: TimeInterval,
         idleSeconds: TimeInterval,
         buttonsPressed: Bool,
         minDelay: TimeInterval = 0.6,
-        quietWindow: TimeInterval = 0.5,
-        maxWait: TimeInterval = 2.0,
+        quietWindow: TimeInterval = 1.5,
+        maxWait: TimeInterval = 7.0,
         pollInterval: TimeInterval = 0.1
     ) -> SleepSettle {
         let safeElapsed = elapsed.isNaN ? 0 : max(0, elapsed)
         let boundedMaxWait = max(0, maxWait)
-        if safeElapsed >= boundedMaxWait { return .sleep }
+        if safeElapsed >= boundedMaxWait { return .timedOut }
         let boundedMinDelay = min(max(0, minDelay), boundedMaxWait)
         if safeElapsed < boundedMinDelay {
             return .wait(boundedMinDelay - safeElapsed)
@@ -91,6 +90,27 @@ enum Power {
         let step = max(0.01, pollInterval)
         let needed = buttonsPressed ? step : max(step, boundedQuiet - safeIdle)
         return .wait(min(remaining, needed))
+    }
+
+    struct SleepCycle {
+        private(set) var sentAt: Date?
+        private(set) var retrying = false
+
+        mutating func sent(at date: Date) { sentAt = date }
+
+        enum Wake { case unrelated, retry, interrupted, restore }
+
+        // Screen and system wake can arrive in either order. Consume a request
+        // only once. Wall time includes time asleep, unlike systemUptime.
+        mutating func wake(at date: Date, intentionalInput: Bool) -> Wake {
+            guard let sentAt else { return .unrelated }
+            self.sentAt = nil
+            let elapsed = date.timeIntervalSince(sentAt)
+            guard (0...2.5).contains(elapsed), !intentionalInput else { return .restore }
+            guard !retrying else { return .interrupted }
+            retrying = true
+            return .retry
+        }
     }
 
     // Coordinates cancellation of a queued background sleep command so a request
