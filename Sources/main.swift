@@ -70,6 +70,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     var needsRepair = false
     var managingSleep = false
+    var pendingSleep: DispatchWorkItem?
+    var pendingWakeRestore: DispatchWorkItem?
+    let sleepRunner = Power.SleepRunner()
 
     var sleepDisabled: Bool? { Power.sleepDisabled }
 
@@ -79,6 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.menu = menu
 
         let ws = NSWorkspace.shared.notificationCenter
+        ws.addObserver(self, selector: #selector(willSleep), name: NSWorkspace.willSleepNotification, object: nil)
         ws.addObserver(self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(settingsChanged), name: Power.settingsChanged, object: nil
@@ -125,6 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func settingsChanged() {
         defaults.synchronize()
         let awake = sleepDisabled == true
+        if awake { cancelPendingSleep() }
         managingSleep = Power.installed() && awake && neverSleep
         if awake == neverSleep { needsRepair = false }
         item.button?.image = MenuIcon.make(awake: awake)
@@ -175,20 +180,84 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateSleep(.applyPreference)
     }
 
+    @discardableResult
+    func cancelPendingSleep() -> UInt64 {
+        pendingSleep?.cancel()
+        pendingSleep = nil
+        return sleepRunner.cancel()
+    }
+
+    func cancelPendingWakeRestore() {
+        pendingWakeRestore?.cancel()
+        pendingWakeRestore = nil
+    }
+
+    static func hidIdleSeconds() -> TimeInterval {
+        guard let anyEvent = CGEventType(rawValue: ~0) else { return 0 }
+        return CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: anyEvent)
+    }
+
     @objc func sleepNow() {
-        if (Power.installed() || Power.legacyInstalled()) && !updateSleep(.allowSleep) { return }
+        cancelPendingWakeRestore()
+        cancelPendingSleep()
+        if sleepDisabled != false && !updateSleep(.allowSleep) { return }
+        managingSleep = false
         restoreBrightness()
-        if run("/usr/bin/pmset", ["sleepnow"]).status != 0 {
-            applyMode()
-            showError("macOS could not put this Mac to sleep.")
+
+        let token = cancelPendingSleep()
+        let started = ProcessInfo.processInfo.systemUptime
+        scheduleSleep(token: token, started: started)
+    }
+
+    private func scheduleSleep(token: UInt64, started: TimeInterval) {
+        guard sleepRunner.isCurrent(token) else { return }
+        let elapsed = ProcessInfo.processInfo.systemUptime - started
+        switch Power.sleepSettle(
+            elapsed: elapsed,
+            idleSeconds: Self.hidIdleSeconds(),
+            buttonsPressed: NSEvent.pressedMouseButtons != 0
+        ) {
+        case .wait(let delay):
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.sleepRunner.isCurrent(token) else { return }
+                self.pendingSleep = nil
+                self.scheduleSleep(token: token, started: started)
+            }
+            pendingSleep = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        case .sleep:
+            performSleep(token: token)
         }
     }
 
+    private func performSleep(token: UInt64) {
+        sleepRunner.start(token: token) { [weak self] ok in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.sleepRunner.isCurrent(token) else { return }
+                if !ok {
+                    self.applyMode()
+                    self.showError("macOS could not put this Mac to sleep.")
+                }
+            }
+        }
+    }
+
+    @objc func willSleep() {
+        cancelPendingSleep()
+        cancelPendingWakeRestore()
+    }
+
     @objc func didWake() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+        cancelPendingSleep()
+        cancelPendingWakeRestore()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pendingWakeRestore = nil
             self.applyMode()
             self.refreshIcon()
         }
+        pendingWakeRestore = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
     }
 
     func restoreBrightness() {
@@ -212,6 +281,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func toggleNeverSleep() {
+        cancelPendingWakeRestore()
+        cancelPendingSleep()
         updateSleep(.toggle)
         checkLid()
     }
@@ -227,9 +298,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc func setUp() { firstRunSetup() }
+    @objc func setUp() {
+        cancelPendingWakeRestore()
+        cancelPendingSleep()
+        firstRunSetup()
+    }
 
     @objc func uninstall() {
+        cancelPendingWakeRestore()
+        cancelPendingSleep()
         let script = Power.uninstall + (Power.legacyInstalled() ? "\n" + Power.removeLegacy : "")
         guard runAsAdmin(script: script, prompt: "Restore normal sleep and remove Agent No Sleep permissions.") else {
             showError("Uninstall did not finish. Check the sleep setting before closing the lid.")
@@ -244,6 +321,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        cancelPendingWakeRestore()
+        cancelPendingSleep()
         restoreBrightness()
         if managingSleep && !updateSleep(.allowSleep) { return .terminateCancel }
         return .terminateNow
