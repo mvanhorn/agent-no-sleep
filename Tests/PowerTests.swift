@@ -35,26 +35,47 @@ enum PowerTests {
         let temporary = Power.requestSleep(wasDisabled: true, change: { disabled in
             events.append(disabled ? "restore" : "clear")
             return .verified
+        }, settle: {
+            events.append("settle")
         }, sleep: {
             events.append("sleep")
             return true
         }, notify: { events.append("notify") })
-        precondition(temporary == .requested && events == ["clear", "notify", "sleep"])
+        precondition(temporary == .requested && events == ["clear", "notify", "settle", "sleep"])
         var changes: [Bool] = []
         let rejected = Power.requestSleep(wasDisabled: true, change: {
             changes.append($0)
             return .verified
-        }, sleep: { false }, notify: {})
+        }, settle: {}, sleep: { false }, notify: {})
         precondition(rejected == .rejected && changes == [false, true])
         let denied = Power.requestSleep(wasDisabled: true, change: { _ in .failed },
+                                        settle: { fatalError("Should not settle when denied") },
                                         sleep: { fatalError("Permission denied") }, notify: {})
         precondition(denied == .denied)
         let uncertain = Power.requestSleep(wasDisabled: true, change: { $0 ? .failed : .unconfirmed },
+                                           settle: { fatalError("Should not settle when unconfirmed") },
                                            sleep: { fatalError("Change unconfirmed") }, notify: {})
         precondition(uncertain == .restoreFailed)
+        var allowedEvents: [String] = []
         let requested = Power.requestSleep(wasDisabled: false, change: { _ in fatalError("Already allowed") },
-                                           sleep: { true }, notify: {})
-        precondition(requested == .requested)
+                                           settle: { allowedEvents.append("settle") },
+                                           sleep: { allowedEvents.append("sleep"); return true }, notify: {})
+        precondition(requested == .requested && allowedEvents == ["settle", "sleep"])
+        // Sleep Now waits for menu dismissal and trailing trackpad/mouse input to settle.
+        func expectWait(_ actual: Power.SleepSettle, _ expected: TimeInterval) {
+            guard case .wait(let delay) = actual, abs(delay - expected) < 1e-9 else {
+                preconditionFailure("Expected .wait(\(expected)), got \(actual)")
+            }
+        }
+        expectWait(Power.sleepSettle(elapsed: 0.0, idleSeconds: 10.0, buttonsPressed: false), 0.6)
+        expectWait(Power.sleepSettle(elapsed: 0.2, idleSeconds: 10.0, buttonsPressed: false), 0.4)
+        precondition(Power.sleepSettle(elapsed: 0.6, idleSeconds: 0.5, buttonsPressed: false) == .sleep)
+        expectWait(Power.sleepSettle(elapsed: 0.6, idleSeconds: 0.2, buttonsPressed: false), 0.3)
+        expectWait(Power.sleepSettle(elapsed: 0.6, idleSeconds: 0.5, buttonsPressed: true), 0.1)
+        expectWait(Power.sleepSettle(elapsed: 1.95, idleSeconds: 0.0, buttonsPressed: false), 0.05)
+        precondition(Power.sleepSettle(elapsed: 2.0, idleSeconds: 0.0, buttonsPressed: true) == .sleep)
+        expectWait(Power.sleepSettle(elapsed: .nan, idleSeconds: .nan, buttonsPressed: false), 0.6)
+        precondition(Power.sleepSettle(elapsed: 0.6, idleSeconds: .infinity, buttonsPressed: false) == .sleep)
         precondition(Power.isDisabled(" SleepDisabled\t\t1\n") == true)
         precondition(Power.isDisabled(" SleepDisabled   0") == false)
         precondition(Power.isDisabled("Currently in use:\n sleep 10") == false)

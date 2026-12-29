@@ -60,6 +60,39 @@ enum Power {
         return sleepDisabled == on ? .verified : .unconfirmed
     }
 
+    enum SleepSettle: Equatable {
+        case wait(TimeInterval)
+        case sleep
+    }
+
+    // Menu clicks leave trailing trackpad and mouse-up HID events that can wake
+    // a Mac right back out of Software Sleep. Wait briefly for input and powerd
+    // to settle, bounded by maxWait so noisy hardware cannot stall Sleep Now.
+    static func sleepSettle(
+        elapsed: TimeInterval,
+        idleSeconds: TimeInterval,
+        buttonsPressed: Bool,
+        minDelay: TimeInterval = 0.6,
+        quietWindow: TimeInterval = 0.5,
+        maxWait: TimeInterval = 2.0,
+        pollInterval: TimeInterval = 0.1
+    ) -> SleepSettle {
+        let safeElapsed = elapsed.isNaN ? 0 : max(0, elapsed)
+        let boundedMaxWait = max(0, maxWait)
+        if safeElapsed >= boundedMaxWait { return .sleep }
+        let boundedMinDelay = min(max(0, minDelay), boundedMaxWait)
+        if safeElapsed < boundedMinDelay {
+            return .wait(boundedMinDelay - safeElapsed)
+        }
+        let safeIdle = idleSeconds.isNaN ? 0 : max(0, idleSeconds)
+        let boundedQuiet = max(0, quietWindow)
+        if !buttonsPressed && safeIdle >= boundedQuiet { return .sleep }
+        let remaining = boundedMaxWait - safeElapsed
+        let step = max(0.01, pollInterval)
+        let needed = buttonsPressed ? step : max(step, boundedQuiet - safeIdle)
+        return .wait(min(remaining, needed))
+    }
+
     enum SleepRequest { case requested, denied, rejected, restoreFailed }
 
     // Only the menu app lives long enough to reapply the preference on wake.
@@ -67,14 +100,19 @@ enum Power {
     static func requestSleep(
         wasDisabled: Bool,
         change: (Bool) -> Change = setSleepDisabled,
+        settle: () -> Void = { usleep(300_000) },
         sleep: () -> Bool = { run("/usr/bin/pmset", ["sleepnow"]).status == 0 },
         notify: () -> Void
     ) -> SleepRequest {
-        if !wasDisabled { return sleep() ? .requested : .rejected }
+        if !wasDisabled {
+            settle()
+            return sleep() ? .requested : .rejected
+        }
         let cleared = change(false)
         if cleared == .failed { return .denied }
         if cleared == .verified {
             notify()
+            settle()
             if sleep() { return .requested }
         }
         let restored = change(true)
