@@ -152,6 +152,11 @@ enum ActivityTests {
         check(1, .cutoff("High thermal pressure"), manual: true, hot: true)
         check(2, .allow)
         let args: [UInt8] = [4, 0, 0, 0] + Array("/usr/bin/caffeinate\0\0caffeinate\0-i\0-w\01234\0".utf8)
+        for name in ["T3 Code", "T3 Code (Beta)", "T3 Code (Nightly)"] {
+            precondition(T3.isDesktop("/Applications/\(name).app/Contents/MacOS/\(name)"))
+        }
+        precondition(!T3.isDesktop("/Applications/Other.app/Contents/MacOS/T3 Code"))
+        precondition(!T3.isDesktop("/Applications/T3 Code.app/Contents/MacOS/T3 Code Helper"))
         precondition(T3.matches(args[...], server: 1234))
         precondition(!T3.matches(args[...], server: 12))
         precondition(!T3.matches(args.prefix(3), server: 1234))

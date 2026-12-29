@@ -173,7 +173,7 @@ case ["setup"], ["remove-permission"]:
         status()
     }
 case ["--version"], ["version"]:
-    print(json ? output(["version": "2.3.1"]) : "agent-no-sleep 2.3.1")
+    print(json ? output(["version": "2.4"]) : "agent-no-sleep 2.4")
 case ["help"], ["-h"], ["--help"]:
     print(json ? output(["help": usage]) : usage)
 default:

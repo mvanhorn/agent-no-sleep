@@ -35,13 +35,18 @@ enum T3 {
             == ["-i", "-w", String(server)]
     }
 
+    static func isDesktop(_ path: String) -> Bool {
+        ["T3 Code", "T3 Code (Beta)", "T3 Code (Nightly)"].contains {
+            path.hasSuffix("/\($0).app/Contents/MacOS/\($0)")
+        }
+    }
+
     static func active() -> Bool {
         let url = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".t3/userdata/server-runtime.json")
         guard let data = try? Data(contentsOf: url),
               let server = try? JSONDecoder().decode(Runtime.self, from: data), server.pid > 1,
-              let path = executable(server.pid),
-              ["T3 Code", "T3 Code (Beta)"].contains(where: { path.hasSuffix("/\($0).app/Contents/MacOS/\($0)") })
+              let path = executable(server.pid), isDesktop(path)
         else { return false }
         return hasInhibitor(server.pid)
     }

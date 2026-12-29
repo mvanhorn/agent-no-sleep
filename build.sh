@@ -40,8 +40,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleExecutable</key><string>AgentNoSleep</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
-  <key>CFBundleShortVersionString</key><string>2.3.1</string>
-  <key>CFBundleVersion</key><string>7</string>
+  <key>CFBundleShortVersionString</key><string>2.4</string>
+  <key>CFBundleVersion</key><string>8</string>
   <key>SUFeedURL</key><string>https://github.com/mvanhorn/agent-no-sleep/releases/latest/download/appcast.xml</string>
   <key>SUPublicEDKey</key><string>ooLnx7b+aiAWsstLsqGz+pNvfFqWbYeb7uvZ2iS5gps=</string>
   <key>SURequireSignedFeed</key><true/>
