@@ -50,7 +50,11 @@ func runAsAdmin(script: String, prompt: String) -> Bool {
     return NSAppleScript(source: source)?.executeAndReturnError(&err) != nil && err == nil
 }
 
+#if POWER_TESTS
+try PowerTests.main()
+#else
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    @MainActor lazy var updates = Updates()
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let defaults = UserDefaults.standard
 
@@ -96,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             firstRunSetup()
         }
         refreshIcon()
+        updates.start()
     }
 
     // MARK: Setup
@@ -341,7 +346,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                   dim: dimWhenClosed, loginEnabled: SMAppService.mainApp.status == .enabled)
     }
 
-    func configure(_ menu: NSMenu, installed: Bool, awake: Bool?, dim: Bool, loginEnabled: Bool) {
+    @MainActor func configure(_ menu: NSMenu, installed: Bool, awake: Bool?, dim: Bool, loginEnabled: Bool) {
         menu.removeAllItems()
 
         let title = awake.map { $0 ? "Never sleeping, even with the lid closed" : "Your Mac sleeps normally" }
@@ -366,11 +371,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         login.state = loginEnabled ? .on : .off
 
         menu.addItem(.separator())
+        updates.addItems(to: menu)
+        menu.addItem(.separator())
         if installed || Power.legacyInstalled() {
             menu.addItem(withTitle: "Uninstall…", action: #selector(uninstall), keyEquivalent: "")
         }
         menu.addItem(withTitle: "Quit Agent No Sleep", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
-        for i in menu.items where i.action != nil && i.action != #selector(NSApplication.terminate(_:)) { i.target = self }
+        for item in menu.items where item.target == nil && item.action != nil && item.action != #selector(NSApplication.terminate(_:)) {
+            item.target = self
+        }
         item.button?.image = MenuIcon.make(awake: awake == true)
     }
 
@@ -383,14 +392,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 }
 
-#if POWER_TESTS
-try PowerTests.main()
-#elseif MENU_CAPTURE
-Capture.main()
+#if MENU_CAPTURE
+MainActor.assumeIsolated { Capture.main() }
 #else
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
 app.setActivationPolicy(.accessory)
 app.run()
+#endif
 #endif

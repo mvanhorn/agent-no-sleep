@@ -18,8 +18,11 @@ jobs:
         run: Tests/runner.sh
       - name: Capture menu on the isolated runner
         run: |
-          swiftc -D MENU_CAPTURE Sources/*.swift Tests/Capture.swift -o build/capture
-          build/capture
+          ditto "build/Agent No Sleep.app" build/Capture.app
+          swiftc -D MENU_CAPTURE -F build/sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
+            Sources/*.swift Tests/Capture.swift -o build/Capture.app/Contents/MacOS/AgentNoSleep
+          codesign -fs - build/Capture.app
+          build/Capture.app/Contents/MacOS/AgentNoSleep
       - uses: actions/upload-artifact@v4
         with:
           name: menu

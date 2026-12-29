@@ -3,7 +3,7 @@ import AppKit
 // Only run on a spare CI desktop. Exercise the real menu with fixed preferences.
 // No setup, login registration, sleep commands or admin prompts.
 struct Capture {
-    static func main() {
+    @MainActor static func main() {
         precondition(ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true")
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)

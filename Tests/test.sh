@@ -21,8 +21,9 @@ else
 fi
 test ! -s build/invalid.out
 plutil -extract error raw -expect string build/invalid.err >/dev/null
-swiftc -warnings-as-errors -D POWER_TESTS Sources/*.swift Tests/PowerTests.swift -o build/power-tests
+swiftc -warnings-as-errors -D POWER_TESTS Sources/Power.swift Sources/main.swift Tests/PowerTests.swift -o build/power-tests
 build/power-tests
 /bin/sh -n build/install.sh
 /bin/sh -n build/uninstall.sh
 /usr/sbin/visudo -cf build/rule
+Tests/updates.sh
