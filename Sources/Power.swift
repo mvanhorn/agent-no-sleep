@@ -93,6 +93,66 @@ enum Power {
         return .wait(min(remaining, needed))
     }
 
+    // Coordinates cancellation of a queued background sleep command so a request
+    // canceled before the worker starts never invokes pmset sleepnow.
+    final class SleepRunner {
+        private let lock = NSLock()
+        private let queue: DispatchQueue
+        private var currentToken: UInt64 = 0
+        private var queuedWork: DispatchWorkItem?
+
+        init(queue: DispatchQueue = DispatchQueue(label: "\(Power.domain).sleep", qos: .userInitiated)) {
+            self.queue = queue
+        }
+
+        func isCurrent(_ token: UInt64) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return currentToken == token
+        }
+
+        @discardableResult
+        func cancel() -> UInt64 {
+            lock.lock()
+            currentToken &+= 1
+            let token = currentToken
+            let work = queuedWork
+            queuedWork = nil
+            lock.unlock()
+            work?.cancel()
+            return token
+        }
+
+        func start(
+            token: UInt64,
+            sleep: @escaping () -> Bool = { run("/usr/bin/pmset", ["sleepnow"]).status == 0 },
+            completion: @escaping (Bool) -> Void
+        ) {
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.lock.lock()
+                let stillActive = self.currentToken == token
+                if stillActive { self.queuedWork = nil }
+                self.lock.unlock()
+                guard stillActive else { return }
+
+                let ok = sleep()
+                guard self.isCurrent(token) else { return }
+                completion(ok)
+            }
+
+            lock.lock()
+            guard currentToken == token else {
+                lock.unlock()
+                return
+            }
+            queuedWork?.cancel()
+            queuedWork = work
+            lock.unlock()
+            queue.async(execute: work)
+        }
+    }
+
     enum SleepRequest { case requested, denied, rejected, restoreFailed }
 
     // Only the menu app lives long enough to reapply the preference on wake.

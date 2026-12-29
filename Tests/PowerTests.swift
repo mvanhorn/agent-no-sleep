@@ -76,6 +76,63 @@ enum PowerTests {
         precondition(Power.sleepSettle(elapsed: 2.0, idleSeconds: 0.0, buttonsPressed: true) == .sleep)
         expectWait(Power.sleepSettle(elapsed: .nan, idleSeconds: .nan, buttonsPressed: false), 0.6)
         precondition(Power.sleepSettle(elapsed: 0.6, idleSeconds: .infinity, buttonsPressed: false) == .sleep)
+        // A queued background sleep worker must not run pmset sleepnow if canceled first.
+        let workerQueue = DispatchQueue(label: "dev.sleepbar.app.test.sleep")
+        let runner = Power.SleepRunner(queue: workerQueue)
+        workerQueue.suspend()
+        let queuedToken = runner.cancel()
+        var canceledRan = false
+        var canceledCompleted = false
+        runner.start(token: queuedToken, sleep: {
+            canceledRan = true
+            return true
+        }, completion: { _ in
+            canceledCompleted = true
+        })
+        let nextToken = runner.cancel()
+        precondition(nextToken != queuedToken && !runner.isCurrent(queuedToken) && runner.isCurrent(nextToken))
+        workerQueue.resume()
+        workerQueue.sync {}
+        precondition(!canceledRan && !canceledCompleted)
+        // A stale token passed to start() must never run.
+        runner.start(token: queuedToken, sleep: {
+            canceledRan = true
+            return true
+        }, completion: { _ in
+            canceledCompleted = true
+        })
+        workerQueue.sync {}
+        precondition(!canceledRan && !canceledCompleted)
+        // An active request runs sleep and delivers its result.
+        var activeRan = false
+        var activeResult: Bool?
+        runner.start(token: nextToken, sleep: {
+            activeRan = true
+            return false
+        }, completion: { ok in
+            activeResult = ok
+        })
+        workerQueue.sync {}
+        precondition(activeRan && activeResult == false)
+        // Canceling while sleep is already in flight suppresses stale completion delivery.
+        let inFlightToken = runner.cancel()
+        let startedSleep = DispatchSemaphore(value: 0)
+        let releaseSleep = DispatchSemaphore(value: 0)
+        var inFlightRan = false
+        var inFlightCompleted = false
+        runner.start(token: inFlightToken, sleep: {
+            inFlightRan = true
+            startedSleep.signal()
+            releaseSleep.wait()
+            return false
+        }, completion: { _ in
+            inFlightCompleted = true
+        })
+        startedSleep.wait()
+        runner.cancel()
+        releaseSleep.signal()
+        workerQueue.sync {}
+        precondition(inFlightRan && !inFlightCompleted)
         precondition(Power.isDisabled(" SleepDisabled\t\t1\n") == true)
         precondition(Power.isDisabled(" SleepDisabled   0") == false)
         precondition(Power.isDisabled("Currently in use:\n sleep 10") == false)

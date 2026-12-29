@@ -72,7 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var managingSleep = false
     var pendingSleep: DispatchWorkItem?
     var pendingWakeRestore: DispatchWorkItem?
-    var sleepRequestToken: UInt64 = 0
+    let sleepRunner = Power.SleepRunner()
 
     var sleepDisabled: Bool? { Power.sleepDisabled }
 
@@ -180,10 +180,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateSleep(.applyPreference)
     }
 
-    func cancelPendingSleep() {
-        sleepRequestToken &+= 1
+    @discardableResult
+    func cancelPendingSleep() -> UInt64 {
         pendingSleep?.cancel()
         pendingSleep = nil
+        return sleepRunner.cancel()
     }
 
     func cancelPendingWakeRestore() {
@@ -203,13 +204,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         managingSleep = false
         restoreBrightness()
 
-        sleepRequestToken &+= 1
-        let token = sleepRequestToken
+        let token = cancelPendingSleep()
         let started = ProcessInfo.processInfo.systemUptime
         scheduleSleep(token: token, started: started)
     }
 
     private func scheduleSleep(token: UInt64, started: TimeInterval) {
+        guard sleepRunner.isCurrent(token) else { return }
         let elapsed = ProcessInfo.processInfo.systemUptime - started
         switch Power.sleepSettle(
             elapsed: elapsed,
@@ -218,7 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ) {
         case .wait(let delay):
             let work = DispatchWorkItem { [weak self] in
-                guard let self, self.sleepRequestToken == token else { return }
+                guard let self, self.sleepRunner.isCurrent(token) else { return }
                 self.pendingSleep = nil
                 self.scheduleSleep(token: token, started: started)
             }
@@ -230,11 +231,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func performSleep(token: UInt64) {
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let status = run("/usr/bin/pmset", ["sleepnow"]).status
+        sleepRunner.start(token: token) { [weak self] ok in
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.sleepRequestToken == token else { return }
-                if status != 0 {
+                guard let self, self.sleepRunner.isCurrent(token) else { return }
+                if !ok {
                     self.applyMode()
                     self.showError("macOS could not put this Mac to sleep.")
                 }
