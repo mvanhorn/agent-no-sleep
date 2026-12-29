@@ -20,6 +20,14 @@ Version 2.3 adds [Sparkle](https://sparkle-project.org/). If you're running 2.2.
 
 Choose **Check for Updates…** in the menu bar to check immediately. Under **Automatic Updates**, choose **Check Only** (the default, once a day), **Download and Install** to let Sparkle handle installation, or **Off** for manual checks. Updates include the bundled command line tool. Check that your agent can tolerate a restart of the menu app before installing. Quitting briefly restores normal sleep.
 
+## Automatic sleep (optional)
+
+Select **Until Agents Finish** to hold the Mac awake during supported work. The menu lists active agents and releases the hold one minute after the last one finishes. Under **Sleep Options**, adjust the grace period or set a maximum duration, require external power or enable thermal protection. Limits are off by default and require the menu app to stay running.
+
+T3 Code desktop uses its own keep-awake signal. Codex, Claude Code and Antigravity require hook configuration. See [setup, limits and recovery](docs/automatic-sleep.md) before closing your Mac. Releasing the hold allows normal sleep. If you have disabled idle sleep or another app keeps your Mac awake, an open Mac may stay awake.
+
+Thanks to [@misterburton](https://github.com/misterburton) for contributing Until Agents Finish, agent hooks and sleep limits in [PR #3](https://github.com/mvanhorn/agent-no-sleep/pull/3).
+
 ## Command line
 
 Version 2.2 includes `agent-no-sleep`. With the app in Applications, link the command into a directory on your PATH. The link follows app updates.
@@ -56,10 +64,10 @@ The Terminal command `sudo pmset -a disablesleep 1` keeps the Mac awake with the
 ## Using the menu
 
 - After choosing Sleep Now, lift your hand from the trackpad. The app waits for 1.5 seconds of quiet input. A new click, keystroke or scroll cancels the request. If the display wakes immediately, the app can retry once. It stops if input stays active for seven seconds.
-- The crossed-out moon means Never Sleep is on. Click Never Sleep to allow normal sleep again. The icon changes to Zzz.
+- The crossed-out moon means sleep prevention is active. Uncheck the selected mode to allow normal sleep again. The icon changes to Zzz.
 - Dim Screen When Lid Closes saves the built-in display brightness, sets it to zero, and restores it when you open the lid. This lets a screen-sharing agent keep working without the app requesting display sleep.
 - Dimming does not lock the Mac. Your [macOS lock settings](https://support.apple.com/guide/mac-help/mchlp2270/mac) still apply. The app cannot unlock a session or guarantee that screen capture stays available.
-- Quit restores normal sleep. Reopening the app reapplies your last choice.
+- Quit restores normal sleep. Reopening the app reapplies your manual choice. Quitting ends automatic mode.
 - Uninstall restores normal sleep, removes the permission and login item, and quits. You can then move the app to the Trash.
 
 If the icon is hidden behind the notch, hold Command and drag another menu bar item out of the way.
@@ -73,7 +81,7 @@ If the icon is hidden behind the notch, hold Command and drag another menu bar i
 /usr/bin/pmset -a disablesleep 0
 ```
 
-The app checks the lid locally every two seconds. Sparkle contacts GitHub for the signed update feed and verifies the update archive before extraction. Upgrading from Sleep Bar removes its old helper and rule during setup. Dimming relies on Apple's private DisplayServices framework and may stop working after a macOS update.
+The app checks the lid locally once a second. Sparkle contacts GitHub for the signed update feed and verifies the update archive before extraction. Upgrading from Sleep Bar removes its old helper and rule during setup. Dimming relies on Apple's private DisplayServices framework and may stop working after a macOS update.
 
 ### Recovery
 

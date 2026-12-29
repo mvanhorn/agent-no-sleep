@@ -1,0 +1,54 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/Applications/Agent No Sleep.app/Contents/MacOS/agent-no-sleep\" hook claude"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/Applications/Agent No Sleep.app/Contents/MacOS/agent-no-sleep\" hook claude"
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/Applications/Agent No Sleep.app/Contents/MacOS/agent-no-sleep\" hook claude"
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/Applications/Agent No Sleep.app/Contents/MacOS/agent-no-sleep\" hook claude"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/Applications/Agent No Sleep.app/Contents/MacOS/agent-no-sleep\" hook claude"
+          }
+        ]
+      }
+    ]
+  }
+}

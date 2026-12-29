@@ -1,0 +1,46 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/Applications/Agent No Sleep.app/Contents/MacOS/agent-no-sleep\" hook codex"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/Applications/Agent No Sleep.app/Contents/MacOS/agent-no-sleep\" hook codex"
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/Applications/Agent No Sleep.app/Contents/MacOS/agent-no-sleep\" hook codex",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/Applications/Agent No Sleep.app/Contents/MacOS/agent-no-sleep\" hook codex",
+            "timeout": 3
+          }
+        ]
+      }
+    ]
+  }
+}

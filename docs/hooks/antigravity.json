@@ -1,0 +1,16 @@
+{
+  "agent-no-sleep": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "\"/Applications/Agent No Sleep.app/Contents/MacOS/agent-no-sleep\" hook antigravity"
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "\"/Applications/Agent No Sleep.app/Contents/MacOS/agent-no-sleep\" hook antigravity"
+      }
+    ]
+  }
+}

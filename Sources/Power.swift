@@ -173,6 +173,19 @@ enum Power {
         }
     }
 
+    enum ManualResult { case applied, denied, reverted, checkRequired }
+
+    // The CLI must never exit leaving a newly acquired hold unmonitored.
+    static func setManual(_ on: Bool, wasDisabled: Bool,
+                          change: (Bool) -> Change = setSleepDisabled,
+                          save: () -> Bool) -> ManualResult {
+        let result = wasDisabled == on ? Change.verified : change(on)
+        if result == .failed { return .denied }
+        if result == .verified && save() { return .applied }
+        if on && !wasDisabled && change(false) == .verified { return .reverted }
+        return .checkRequired
+    }
+
     enum SleepRequest { case requested, denied, rejected, restoreFailed }
 
     // Only the menu app lives long enough to reapply the preference on wake.
@@ -198,6 +211,23 @@ enum Power {
         let restored = change(true)
         notify()
         return restored == .verified ? .rejected : .restoreFailed
+    }
+
+    // Both callers hold withSettingsLock across the snapshot, request and rollback.
+    // Hook events can be newer than the running menu's cached copy.
+    static func sleepNow(
+        wasDisabled: Bool,
+        read: () -> Activity = Activity.read,
+        save: (Activity) -> Bool = { $0.save() },
+        request: (Bool) -> SleepRequest
+    ) -> SleepRequest {
+        let before = read()
+        var ended = before
+        ended.reset()
+        if ended != before && !save(ended) { return .denied }
+        let result = request(wasDisabled)
+        if result != .requested && ended != before && !save(before) { return .restoreFailed }
+        return result
     }
 
     // Use a numeric uid so account names never enter a shell or sudoers expression.

@@ -26,7 +26,7 @@ swiftc -O -target arm64-apple-macos13.0 -F build/sparkle \
   -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
   Sources/*.swift -o "$APP/Contents/MacOS/AgentNoSleep"
 CLI="$APP/Contents/MacOS/agent-no-sleep"
-swiftc -O -target arm64-apple-macos13.0 Sources/Power.swift CLI/main.swift -o "$CLI"
+swiftc -O -target arm64-apple-macos13.0 Sources/Power.swift Sources/Activity.swift CLI/main.swift -o "$CLI"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'

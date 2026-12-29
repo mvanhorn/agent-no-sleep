@@ -25,6 +25,7 @@ enum PowerTests {
             }
             return
         }
+        ActivityTests.main()
         let off = ["-n", "/usr/bin/pmset", "-a", "disablesleep", "0"]
         precondition(Power.allowSleepArguments(installed: true, legacy: false) == off)
         precondition(Power.allowSleepArguments(installed: true, legacy: true) == off)
@@ -150,6 +151,40 @@ enum PowerTests {
         releaseSleep.signal()
         workerQueue.sync {}
         precondition(inFlightRan && !inFlightCompleted)
+
+        // Use the locked snapshot rather than the previous menu tick's active jobs.
+        var stored = Activity()
+        stored.automatic = true
+        stored.jobs["still-running"] = "Codex"
+        let latest = stored
+        for result in [Power.SleepRequest.rejected, .denied, .restoreFailed, .requested] {
+            let attempt = Power.sleepNow(wasDisabled: true, read: { stored }, save: {
+                stored = $0
+                return true
+            }, request: { _ in
+                precondition(!stored.automatic && stored.jobs.isEmpty)
+                return result
+            })
+            precondition(attempt == result)
+            precondition(stored == (result == .requested ? Activity() : latest))
+        }
+        // Failed verification and failed preference writes both roll back a new hold.
+        for outcome in [Power.Change.unconfirmed, .verified] {
+            changes = []
+            let result = Power.setManual(true, wasDisabled: false, change: {
+                changes.append($0)
+                return $0 ? outcome : .verified
+            }, save: { false })
+            precondition(result == .reverted && changes == [true, false])
+        }
+        let existing = Power.setManual(true, wasDisabled: true, change: { _ in
+            fatalError("An existing hold must not be released")
+        }, save: { false })
+        precondition(existing == .checkRequired)
+        let rollbackFailed = Power.setManual(true, wasDisabled: false, change: {
+            $0 ? .unconfirmed : .failed
+        }, save: { false })
+        precondition(rollbackFailed == .checkRequired)
         precondition(Power.isDisabled(" SleepDisabled\t\t1\n") == true)
         precondition(Power.isDisabled(" SleepDisabled   0") == false)
         precondition(Power.isDisabled("Currently in use:\n sleep 10") == false)
